@@ -2459,3 +2459,33 @@ us. Counted rather than inferred, the garbage went with it: 12 s of the fire at
 80x24 was 30 young pauses and ~270 ms stopped before, 14 and 13 pauses and ~105 ms
 after. The gap to Rust on its own grid narrows from ~1.65× to ~1.45× per cell.
 Gate green, selftest 1890, render 109.
+
+## 2026-11-26 — four things the Rust version already answered (`B93`)
+
+**Context.** A tour of what the Rust version has and this one did not found four
+of them cheap enough to take together: a tab at the root showed the app's name
+instead of `/`; `DECRQSS` and `XTGETTCAP` were dropped, so `vim` and `tmux` asked
+and heard nothing; `133;D` was parsed for the marks but never said how long the
+command took; and progress had one face, the 2 px bar.
+
+**Activities.** `Cwd.name` learns the root (`/` has no last component, so it used
+to read as nothing). `dcsEnd` now routes `$q` and `+q` before the sixel decoder:
+the pen is reported from a reset with a default colour saying nothing, the scroll
+region and the cursor style from what the term keeps, `Co`/`RGB`/`TN` from a
+table of what is true here, and the standard negative to everything else. `Term`
+gained `nowMs` (set by the app once per fed chunk, so no core code asks the clock)
+and `shellNotifySecs`; `133;B` starts the wait, `133;C` starts it for a shell that
+skips `B`, and `133;D` raises `exit 0 · 12.4 s` through the `notify` pipeline that
+`OSC 9` already used. `progress_show` (none/title/bar, bar by default) lives in
+`ui/Progress`, which the tab label, the card, the window title and the socket all
+ask, so the four agree without a frame.
+
+**Result.** Proved live on Xvfb at 130 dpi: a tab in `/` reads `/`; a child that
+sends `$qm`, `$qr` and `+q436F` sees `P1$r0m`, `P1$r1;24r` and
+`P1+r436F=323536` echoed on its own pty; a 3.3 s command under a 2 s floor leaves
+`notif = exit 0 · 3.3 s`; and with `progress_show title` the label reads `/ 42%`
+while `bar` and `none` leave it plain. Two deliberate departures from Rust, both
+written down: entry 200 of the palette is reported as `48;5;200` (Rust answers
+`292`, which is not an SGR parameter), and the documented `;` between two
+`XTGETTCAP` names is accepted as well as the hex-encoded separator. Gate green,
+selftest 1962, render 109.

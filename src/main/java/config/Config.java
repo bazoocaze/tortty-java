@@ -21,6 +21,13 @@ public final class Config {
     public int cursorShape = 0;          // 0 block, 1 beam, 2 underline
     public boolean cursorBlink = false;
     public int scrollback = 10000;
+    /**
+     * How long a command must run to notify when it ends (`B93`): the floor of
+     * the `133;D` rule. Ten seconds by default; 0 means it never notifies.
+     */
+    public int shellNotifySecs = 10;
+    /** Where a program's progress shows (`B93`): the bar by default. */
+    public int progressShow = ui.Progress.BAR;
     public int windowPaddingWidth = 0;
     public int bell = 0;                 // 0 none, 1 visual, 2 audible
     public boolean copyOnSelect = true;  // Java keeps the B5 copy-on-release behaviour
@@ -121,6 +128,28 @@ public final class Config {
                 default -> throw new IllegalArgumentException("block, beam or underline");
             };
             case "cursor_blink" -> cursorBlink = parseBool(value);
+            // `B93`: the `133;D` rule. A command that ran this long is news when
+            // it ends, whatever its status; a fast one means the owner was
+            // watching, so speed alone is never news (`none`/`off`/`0` = never).
+            case "shell_notify_secs" -> {
+                String v = value.toLowerCase();
+                if (v.equals("none") || v.equals("off")) {
+                    shellNotifySecs = 0;
+                    break;
+                }
+                int n = parseInt(value, "not a number");
+                if (n < 0 || n > 3600) throw new IllegalArgumentException("out of range 0..3600");
+                shellNotifySecs = n;
+            }
+            // `B93`: where a program's progress shows. `none` keeps it in the
+            // term and draws nothing; `title` puts the percentage on the label
+            // (the only label a one-tab window has); `bar` is the 2 px bar.
+            case "progress_show" -> progressShow = switch (value.toLowerCase()) {
+                case "none" -> ui.Progress.NONE;
+                case "title" -> ui.Progress.TITLE;
+                case "bar" -> ui.Progress.BAR;
+                default -> throw new IllegalArgumentException("none, title or bar");
+            };
             case "scrollback" -> {
                 int v = parseInt(value, "not a number");
                 if (v < 0 || v > 100000) throw new IllegalArgumentException("out of range 0..100000");

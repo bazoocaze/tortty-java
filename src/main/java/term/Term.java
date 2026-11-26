@@ -75,6 +75,17 @@ public final class Term {
     // attention: BEL and OSC 9/777 notifications
     public long bells, bellSeq;
     public long notifs, notifSeq;
+    /**
+     * The clock the `133;D` rule reads (`B93`), set by the app before each feed:
+     * the core does not ask the system for the time, so a test can say when the
+     * command ended. Zero until the first feed, which is a command that started
+     * when the clock did.
+     */
+    public long nowMs;
+    /** How long a command must run to notify when it ends; 0 = never (`B93`). */
+    public int shellNotifySecs = 10;
+    /** When the command in flight started, or -1 when none is known (`B93`). */
+    private long cmdStartMs = -1;
     /** `OSC 133` prompt marks: where each prompt and command starts (`B39`). */
     public final Marks marks = new Marks();
     /**
@@ -400,6 +411,7 @@ public final class Term {
         // close, and whether it was open decides what the wipe means (`B63`)
         boolean wasSync = sync;
         penFg = DEFAULT; penBg = DEFAULT; penAttr = 0; penUl = 0; penUlColor = DEFAULT; insert = false;
+        cmdStartMs = -1;
         charsetG0 = Charset.ASCII; charsetG1 = Charset.ASCII; useG1 = false;
         decckm = false; lnm = false; alt = false; keypadApp = false;
         origin = false; autowrap = true;
@@ -1676,6 +1688,14 @@ public final class Term {
         dcsBuf.setLength(0);
         dcsOverflow = false;
         if (over || inner) return; // too big, or already unwrapping
+        if (body.startsWith("$q")) {
+            decrqss(body.substring(2));
+            return;
+        }
+        if (body.startsWith("+q")) {
+            xtgettcap(body.substring(2));
+            return;
+        }
         if (!body.startsWith("tmux;")) {
             sixelDcs(body);
             return;
@@ -1686,6 +1706,158 @@ public final class Term {
         System.arraycopy(b, 0, grown, pendingLen, b.length);
         pending = grown;
         pendingLen = grown.length;
+    }
+
+    /**
+     * `DECRQSS` (`DCS $ q Pt ST`): "what is that setting of yours?". Only what the
+     * terminal really keeps is answerable — the pen (`m`), the scroll region
+     * (`r`) and the cursor style (`SP q`) — and the standard negative is the
+     * honest answer for everything else, including the settings this terminal
+     * does not have (`"p` asks for a conformance level never claimed). A program
+     * that restores what it saved (`vim`, `tmux`) asks before it trusts (`B93`).
+     */
+    private void decrqss(String pt) {
+        String body;
+        switch (pt) {
+            case "m" -> body = sgrReport();
+            case "r" -> body = (top + 1) + ";" + (bot + 1) + "r";
+            case " q" -> {
+                // `DECSCUSR`: `ps = shape * 2 + blink`, with the shapes numbered
+                // as the sequence numbers them (block, underline, beam) — not as
+                // this terminal stores them.
+                int shape = switch (cursorShape) {
+                    case 2 -> 1;   // underline
+                    case 1 -> 2;   // beam
+                    default -> 0;  // block
+                };
+                body = (shape * 2 + (cursorBlink ? 1 : 2)) + " q";
+            }
+            default -> body = null;
+        }
+        reply(body == null ? "\u001bP0$r\u001b\\" : "\u001bP1$r" + body + "\u001b\\");
+    }
+
+    /**
+     * The pen as SGR parameters, the way `DECRQSS $q m` has to say it: from a
+     * reset, the attributes that are set, then the colours that are set. A
+     * default colour is the absence of a setting, not a setting, so it says
+     * nothing — the leading `0` already means "all default".
+     */
+    private String sgrReport() {
+        StringBuilder s = new StringBuilder("0");
+        if ((penAttr & BOLD) != 0) s.append(";1");
+        if ((penAttr & FAINT) != 0) s.append(";2");
+        if ((penAttr & ITALIC) != 0) s.append(";3");
+        if (penUl == 1) s.append(";4");
+        else if (penUl >= 2) s.append(";4:").append(penUl);
+        if ((penAttr & BLINK) != 0) s.append(";5");
+        if ((penAttr & INVERSE) != 0) s.append(";7");
+        if ((penAttr & STRIKE) != 0) s.append(";9");
+        if ((penAttr & OVERLINE) != 0) s.append(";53");
+        penColorReport(s, penFg, 30, 38);
+        penColorReport(s, penBg, 40, 48);
+        if (penUlColor != Color.DEFAULT && (penUlColor & Color.TRUECOLOR) != 0) {
+            int rgb = penUlColor & 0xFFFFFF;
+            s.append(";58;2;").append((rgb >> 16) & 0xFF).append(';')
+                    .append((rgb >> 8) & 0xFF).append(';').append(rgb & 0xFF);
+        }
+        return s.append('m').toString();
+    }
+
+    /**
+     * One pen colour as SGR parameters: the low eight on their classic numbers
+     * (`31`), the high eight on the bright ones (`91`), truecolor on `38;2`, and
+     * an entry of the 256-colour cube on `38;5;n`. The last one is where this
+     * departs from Rust on purpose: it answers `292` for entry 200, which is not
+     * an SGR parameter and cannot be read back.
+     */
+    private static void penColorReport(StringBuilder s, int c, int base, int ext) {
+        if (c == Color.DEFAULT) return;
+        if ((c & Color.TRUECOLOR) != 0) {
+            int rgb = c & 0xFFFFFF;
+            s.append(';').append(ext).append(";2;").append((rgb >> 16) & 0xFF).append(';')
+                    .append((rgb >> 8) & 0xFF).append(';').append(rgb & 0xFF);
+        } else if (c < 8) {
+            s.append(';').append(base + c);
+        } else if (c < 16) {
+            s.append(';').append(base + 60 + c - 8);
+        } else {
+            s.append(';').append(ext).append(";5;").append(c);
+        }
+    }
+
+    /**
+     * `XTGETTCAP` (`DCS + q <hex names> ST`): the values of the termcap names a
+     * program asks about, hex in and hex out. The table holds only what is true
+     * here — 256 palette entries (`Co`), 8 bits per channel (`RGB`) and this
+     * program's name (`TN`) — and every other name gets the negative, including
+     * the key names: what a key sends depends on the keyboard flags in force, so
+     * a static answer would be a lie in two modes out of three.
+     */
+    private void xtgettcap(String wire) {
+        StringBuilder entries = new StringBuilder();
+        // the documented form separates the names with a literal `;`, so the
+        // body is decoded in pieces; a client that hex-encoded the separator
+        // instead is read too, because both arrive in the wild
+        StringBuilder names = new StringBuilder();
+        for (String part : wire.split(";", -1)) {
+            String one = unhex(part);
+            if (one == null) {
+                names.setLength(0);
+                break;
+            }
+            if (names.length() > 0) names.append(';');
+            names.append(one);
+        }
+        if (names.length() > 0) {
+            for (String name : names.toString().split(";", -1)) {
+                String value = switch (name) {
+                    case "Co" -> "256";
+                    case "TN" -> util.WindowTitle.APP;
+                    case "RGB" -> "8";
+                    default -> null;
+                };
+                if (value == null) continue;
+                // the name goes back as it arrived: `Co` echoes `436F`, not the word
+                if (entries.length() > 0) entries.append(';');
+                entries.append(hex(name)).append('=').append(hex(value));
+            }
+        }
+        if (entries.length() == 0) {
+            reply("\u001bP0+r\u001b\\");
+        } else {
+            reply("\u001bP1+r" + entries + "\u001b\\");
+        }
+    }
+
+    /** ASCII hex to text, or null when it is not an even run of hex digits. */
+    private static String unhex(String hex) {
+        if (hex.length() % 2 != 0) return null;
+        StringBuilder out = new StringBuilder(hex.length() / 2);
+        for (int i = 0; i < hex.length(); i += 2) {
+            int hi = hexDigit(hex.charAt(i));
+            int lo = hexDigit(hex.charAt(i + 1));
+            if (hi < 0 || lo < 0) return null;
+            out.append((char) (hi * 16 + lo));
+        }
+        return out.toString();
+    }
+
+    private static int hexDigit(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    }
+
+    /** Text to uppercase ASCII hex, as `XTGETTCAP` replies with it. */
+    private static String hex(String text) {
+        StringBuilder out = new StringBuilder(text.length() * 2);
+        for (int i = 0; i < text.length(); i++) {
+            out.append(Character.forDigit((text.charAt(i) >> 4) & 0xF, 16))
+                    .append(Character.forDigit(text.charAt(i) & 0xF, 16));
+        }
+        return out.toString().toUpperCase(java.util.Locale.ROOT);
     }
 
     /**
@@ -1908,7 +2080,44 @@ public final class Term {
                 // a status that is not a number travels as "no status"
             }
         }
+        // `B93`: the shell already said when the command started, so the end can
+        // say how long it took. A shell that skips `B` still opens with `C`, and
+        // the wait starts there.
+        if (k == Marks.Kind.COMMAND_START) {
+            cmdStartMs = nowMs;
+        } else if (k == Marks.Kind.OUTPUT_START && cmdStartMs < 0) {
+            cmdStartMs = nowMs;
+        } else if (k == Marks.Kind.COMMAND_END) {
+            commandDone(status);
+        }
         marks.push(new Marks.Mark(totalLines + cy, k, status), absFirst());
+    }
+
+    /**
+     * `133;D`: the command ended, with the status the shell gave it (none is a
+     * zero). A command that ran at least {@link #shellNotifySecs} notifies —
+     * whatever the status was, because the point is the wait, not the verdict —
+     * through the same pipeline as `OSC 9`: where the user is decides whether it
+     * marks the tab or only joins the list (`B93`).
+     */
+    private void commandDone(Integer status) {
+        long start = cmdStartMs;
+        cmdStartMs = -1;
+        int exit = status == null ? 0 : status;
+        long elapsed = start < 0 ? 0 : nowMs - start;
+        if (elapsed < 0) elapsed = 0;
+        if (shellNotifySecs <= 0 || elapsed < shellNotifySecs * 1000L) return;
+        raise("exit " + exit + " \u00b7 " + durText(elapsed));
+    }
+
+    /**
+     * The duration as a `133;D` notice says it: one decimal below a minute
+     * (`12.4 s`), minutes past it (`3m 07s`). Whole seconds would lie about a
+     * command that ran 10.9 s against a 10 s floor.
+     */
+    static String durText(long ms) {
+        if (ms < 60_000) return String.format(java.util.Locale.ROOT, "%.1f s", ms / 1000.0);
+        return (ms / 60_000) + "m " + String.format(java.util.Locale.ROOT, "%02d", ms % 60_000 / 1000) + "s";
     }
 
     /** The first absolute line the buffer still holds. */
@@ -2049,10 +2258,20 @@ public final class Term {
     /** Longest clipboard payload a child may send: big enough for a page of text. */
     private static final int MAX_CLIP = 1 << 20;
 
-    private void notify(String text) {        text = utf8(text);
+    private void notify(String text) {
+        raise(utf8(text));
+    }
+
+    /**
+     * The notification itself, already decoded: one place for every source, so
+     * the tab's count and text move together whatever asked for it (`B93`).
+     * The text is what the child said — control characters would end up in a
+     * toast and in the tab label, so they go.
+     */
+    private void raise(String decoded) {
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < text.length() && sb.length() < 256; i++) {
-            char c = text.charAt(i);
+        for (int i = 0; i < decoded.length() && sb.length() < 256; i++) {
+            char c = decoded.charAt(i);
             if (c >= 0x20 && c != 0x7f) sb.append(c);
         }
         String clean = sb.toString().trim();

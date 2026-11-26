@@ -27,6 +27,7 @@ public final class TermChecks {
         rep(c);
         decxcpr(c);
         csiParamsInPlace(c);
+        theTerminalAnswersWhatItKeeps(c);
         overline(c);
         scrollbackAndText(c);
         windowOps(c);
@@ -41,6 +42,7 @@ public final class TermChecks {
         theProgramReportsItsProgress(c);
         aBlockSelectionKeepsItsColumns(c);
         theShellSaysWhereThePromptIs(c);
+        aLongCommandNotifiesWhenItEnds(c);
         logicalLines(c);
         resizing(c);
         theReaderKeepsHisPlace(c);
@@ -537,6 +539,72 @@ public final class TermChecks {
      * no reply is what a client reads as "not supported", and letting a program
      * in the terminal read the clipboard is a leak.
      */
+    /**
+     * `B93`: a command that ran long enough is news when it ends — `133;D` with a
+     * clock behind it, the same pipeline as `OSC 9`, and a floor the owner sets.
+     * A fast command means somebody was watching, so speed alone never notifies.
+     */
+    private static void aLongCommandNotifiesWhenItEnds(Check c) {
+        Term t = new Term(20, 4);
+        t.nowMs = 1_000;
+        Check.feed(t, E + "]133;B" + E + "\\");
+        Check.feed(t, "make\\r\\n");
+        t.nowMs = 13_400;
+        Check.feed(t, E + "]133;C" + E + "\\" + "ok\\r\\n" + E + "]133;D;0" + E + "\\");
+        c.eq("a command of 12.4 s with a 10 s floor notifies", t.notifs, 1L);
+        c.eq("and the notice says the exit and the duration", t.notifText, "exit 0 \u00b7 12.4 s");
+
+        Term quick = new Term(20, 4);
+        quick.nowMs = 1_000;
+        Check.feed(quick, E + "]133;B" + E + "\\" + "ls\\r\\n");
+        quick.nowMs = 4_000;
+        Check.feed(quick, E + "]133;D;0" + E + "\\");
+        c.eq("a command of 3 s is not news", quick.notifs, 0L);
+
+        Term slow = new Term(20, 4);
+        slow.nowMs = 0;
+        slow.shellNotifySecs = 0;
+        Check.feed(slow, E + "]133;B" + E + "\\");
+        slow.nowMs = 600_000;
+        Check.feed(slow, E + "]133;D;2" + E + "\\");
+        c.eq("a floor of zero never notifies", slow.notifs, 0L);
+
+        Term failed = new Term(20, 4);
+        failed.nowMs = 0;
+        failed.shellNotifySecs = 1;
+        Check.feed(failed, E + "]133;B" + E + "\\");
+        failed.nowMs = 187_000;
+        Check.feed(failed, E + "]133;D;3" + E + "\\");
+        c.eq("a failed command notifies too", failed.notifs, 1L);
+        c.eq("with its exit and its minutes", failed.notifText, "exit 3 \u00b7 3m 07s");
+
+        // a shell that skips `B` still starts the wait at `C`
+        Term skip = new Term(20, 4);
+        skip.nowMs = 0;
+        Check.feed(skip, E + "]133;C" + E + "\\");
+        skip.nowMs = 11_000;
+        Check.feed(skip, E + "]133;D" + E + "\\");
+        c.eq("a shell that skips B is measured from C", skip.notifs, 1L);
+        c.eq("and a D without a status is exit 0", skip.notifText, "exit 0 \u00b7 11.0 s");
+
+        // the next command is a new wait, not the previous one's
+        Term two = new Term(20, 4);
+        two.nowMs = 0;
+        Check.feed(two, E + "]133;B" + E + "\\");
+        two.nowMs = 20_000;
+        Check.feed(two, E + "]133;D;0" + E + "\\");
+        Check.feed(two, E + "]133;A" + E + "\\" + E + "]133;B" + E + "\\");
+        two.nowMs = 21_000;
+        Check.feed(two, E + "]133;D;0" + E + "\\");
+        c.eq("the second command's clock starts at its own B", two.notifs, 1L);
+
+        // no command known at all: a lone `D` is not a 30-minute build
+        Term lone = new Term(20, 4);
+        lone.nowMs = 900_000;
+        Check.feed(lone, E + "]133;D;0" + E + "\\");
+        c.eq("a D with nothing before it is no wait", lone.notifs, 0L);
+    }
+
     /**
      * `B39`/`M-R`: `OSC 133` — the shell says where the prompt starts, where the
      * command starts, where the output starts and how it ended. The marks live on
@@ -1176,6 +1244,74 @@ public final class TermChecks {
         Check.feed(s, E + "[mr");
         c.eq("a bare SGR drops the attributes", s.attr[3], (byte) 0);
         c.eq("and takes the colours back to the default", s.fg[3], Color.DEFAULT);
+    }
+
+    /**
+     * `B93`: `DECRQSS` and `XTGETTCAP` — the two `DCS` queries that have a
+     * standard answer, including the standard "not supported". The pen is
+     * reported from a reset, defaults say nothing, and the negative is one
+     * `DCS 0$r` rather than silence.
+     */
+    private static void theTerminalAnswersWhatItKeeps(Check c) {
+        String neg = E + "P0$r" + E + "\\";
+        Term t = new Term(20, 4);
+        c.eq("a default pen is `0m`", reply(t, E + "P$qm" + E + "\\"), E + "P1$r0m" + E + "\\");
+        Check.feed(t, E + "[1;3;4:3;31;48;5;200m");
+        c.eq("the pen says what it is set to",
+                reply(t, E + "P$qm" + E + "\\"), E + "P1$r0;1;3;4:3;31;48;5;200m" + E + "\\");
+        Check.feed(t, E + "[0;38;2;10;20;30;53m");
+        c.eq("truecolor and the rule go on the same line",
+                reply(t, E + "P$qm" + E + "\\"), E + "P1$r0;53;38;2;10;20;30m" + E + "\\");
+        Check.feed(t, E + "[0;91m");
+        c.eq("a bright colour keeps its bright number",
+                reply(t, E + "P$qm" + E + "\\"), E + "P1$r0;91m" + E + "\\");
+
+        Term r = new Term(20, 4);
+        c.eq("the scroll region is the whole screen until one is set",
+                reply(r, E + "P$qr" + E + "\\"), E + "P1$r1;4r" + E + "\\");
+        Check.feed(r, E + "[2;3r");
+        c.eq("and the region once it is", reply(r, E + "P$qr" + E + "\\"), E + "P1$r2;3r" + E + "\\");
+
+        Term q = new Term(20, 4);
+        c.eq("the cursor style is a steady block until one is set",
+                reply(q, E + "P$q q" + E + "\\"), E + "P1$r2 q" + E + "\\");
+        Check.feed(q, E + "[4 q");
+        c.eq("a steady underline answers 4",
+                reply(q, E + "P$q q" + E + "\\"), E + "P1$r4 q" + E + "\\");
+        Check.feed(q, E + "[5 q");
+        c.eq("a blinking beam answers 5",
+                reply(q, E + "P$q q" + E + "\\"), E + "P1$r5 q" + E + "\\");
+
+        c.eq("a setting this terminal does not have gets the negative",
+                reply(t, E + "P$q\"p" + E + "\\"), neg);
+        c.eq("and so does a nonsense one", reply(t, E + "P$qzz" + E + "\\"), neg);
+
+        Term x = new Term(20, 4);
+        c.eq("the palette size is 256, in hex, on the name as it arrived",
+                reply(x, E + "P+q436F" + E + "\\"), E + "P1+r436F=323536" + E + "\\");
+        c.eq("the name of the program answers TN",
+                reply(x, E + "P+q544E" + E + "\\"),
+                E + "P1+r544E=" + hex("tortty-java") + E + "\\");
+        c.eq("truecolor is eight bits a channel",
+                reply(x, E + "P+q524742" + E + "\\"), E + "P1+r524742=38" + E + "\\");
+        c.eq("two names, one line",
+                reply(x, E + "P+q524742;436F" + E + "\\"),
+                E + "P1+r524742=38;436F=323536" + E + "\\");
+        c.eq("an unknown name is the negative", reply(x, E + "P+q5A5A" + E + "\\"), E + "P0+r" + E + "\\");
+        c.eq("a key name is not answered", reply(x, E + "P+q6B31" + E + "\\"), E + "P0+r" + E + "\\");
+        c.eq("hex that is not hex is the negative", reply(x, E + "P+q6B7" + E + "\\"), E + "P0+r" + E + "\\");
+        c.eq("and a cut name is too", reply(x, E + "P+q4" + E + "\\"), E + "P0+r" + E + "\\");
+
+        // a query is not a picture: the sixel decoder saw nothing to draw
+        c.eq("a query leaves no picture behind", x.images.placements().size(), 0);
+    }
+
+    private static String hex(String text) {
+        StringBuilder s = new StringBuilder();
+        for (char ch : text.toCharArray()) {
+            s.append(String.format(java.util.Locale.ROOT, "%02X", (int) ch));
+        }
+        return s.toString();
     }
 
     /** What the grid wrote back to the child, after feeding {@code s}. */

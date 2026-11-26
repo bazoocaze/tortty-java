@@ -15,6 +15,7 @@ import platform.Platforms;
 import ui.Attention;
 import ui.Cards;
 import ui.Chrome;
+import ui.Progress;
 import ui.Toast;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
@@ -130,7 +131,18 @@ public final class Main {
         }
 
         String label() {
-            return (badge ? "\u2022 " : "") + shorten(term.windowTitle(), 24);
+            return label(Progress.BAR);
+        }
+
+        /**
+         * The label as the strip wears it, with the badge and — under
+         * `progress_show title` — the percentage of what the program is doing
+         * (`B93`). The room the suffix takes comes out of the title, never out of
+         * the suffix: `42%` cut in half is not a progress report.
+         */
+        String label(int show) {
+            return Progress.label(shorten(term.windowTitle(), 24), badge, show,
+                    term.progressState, term.progressPct, 24);
         }
 
         /**
@@ -140,8 +152,7 @@ public final class Main {
          * a basename and can never start with `$HOME/`.
          */
         private static String shorten(String s, int max) {
-            s = util.Cwd.under(s);
-            return s.length() <= max ? s : s.substring(0, max - 1) + "\u2026";
+            return util.Cwd.under(s);
         }
     }
 
@@ -690,7 +701,7 @@ public final class Main {
                 // `while`, not `for k < getTabCount()`: the count shrinks as the
                 // tabs are removed and the loop would stop with one left behind
                 while (w.pane.getTabCount() > 0) w.pane.removeTabAt(0);
-                for (Tab x : w.tabs) w.pane.addTab(x.label(), x.panel);
+                for (Tab x : w.tabs) w.pane.addTab(x.label(cfg.progressShow), x.panel);
                 w.active = d;
                 w.pane.setSelectedIndex(d);
             } finally {
@@ -1354,6 +1365,10 @@ public final class Main {
                     g.setFont(sel ? bold : base);
                     FontMetrics fm = g.getFontMetrics();
                     String label = w.label();
+                    if (cfg.progressShow == Progress.TITLE && w.activeTab() != null) {
+                        Tab at = w.activeTab();
+                        label += Progress.suffix(at.term.progressState, at.term.progressPct);
+                    }
                     if (label.isEmpty()) label = "\u2014";
                     int avail = getWidth() - labelX - 17 - right;
                     if (fm.stringWidth(label) > avail) {
@@ -1518,6 +1533,7 @@ public final class Main {
             Term term = new Term(cols, rows);
             term.setTheme(theme);
             term.setScrollbackLimit(cfg.scrollback);
+            term.shellNotifySecs = cfg.shellNotifySecs;
             term.defaultCursorShape = cfg.cursorShape;
             term.defaultCursorBlink = cfg.cursorBlink;
             term.cursorShape = cfg.cursorShape;
@@ -1551,7 +1567,7 @@ public final class Main {
 
             w.tabs.add(tab);
             w.active = w.tabs.size() - 1;
-            w.pane.addTab(tab.label(), panel);
+            w.pane.addTab(tab.label(cfg.progressShow), panel);
             w.pane.setSelectedComponent(panel);
 
             try {
@@ -1632,6 +1648,7 @@ public final class Main {
          * of the full width. A tab whose program says nothing gets no bar.
          */
         private Chrome.Bar progressInk(java.util.List<Tab> tabs, int i) {
+            if (cfg.progressShow != Progress.BAR) return null;
             if (i < 0 || i >= tabs.size()) return null;
             Term term = tabs.get(i).term;
             if (!term.hasProgress()) return null;
@@ -1646,7 +1663,7 @@ public final class Main {
 
         private void updateTitles(Workspace w) {
             for (int i = 0; i < w.tabs.size() && i < w.pane.getTabCount(); i++) {
-                String label = w.tabs.get(i).label();
+                String label = w.tabs.get(i).label(cfg.progressShow);
                 if (!label.equals(w.pane.getTitleAt(i))) w.pane.setTitleAt(i, label);
             }
         }
@@ -1674,7 +1691,12 @@ public final class Main {
 
         private void syncFrameTitle() {
             Tab t = activeTab();
-            String title = util.WindowTitle.of(t == null ? "" : t.term.windowTitle());
+            String base = t == null ? "" : t.term.windowTitle();
+            if (t != null && cfg.progressShow == Progress.TITLE) {
+                // a one-tab window has no other label to read (`B93`)
+                base += Progress.suffix(t.term.progressState, t.term.progressPct);
+            }
+            String title = util.WindowTitle.of(base);
             if (!title.equals(frame.getTitle())) frame.setTitle(title);
         }
 
@@ -1959,6 +1981,9 @@ public final class Main {
             statFeeds++;
             statBytes += chunk.length;
             Term term = t.term;
+            // the `133;D` rule's clock (`B93`): one read per chunk, so a mark's
+            // duration is the wall time the bytes took to arrive
+            term.nowMs = System.currentTimeMillis();
             {
                 boolean lat = Boolean.getBoolean("tortty.debug.latency");
                 long feedT0 = System.nanoTime();
@@ -2018,7 +2043,13 @@ public final class Main {
                 if (term.progressSeq != t.progressSeen) {
                     t.progressSeen = term.progressSeq;
                     Workspace owner = workspaceOf(t);
-                    if (owner != null) owner.pane.repaint();
+                    if (owner != null) {
+                        owner.pane.repaint();
+                        // under `progress_show title` the numbers live in the
+                        // names, so they have to be rewritten as they move
+                        if (cfg.progressShow == Progress.TITLE) updateTitles(owner);
+                    }
+                    if (activeTab() == t) syncFrameTitle();
                     syncSide();
                 }
                 if (term.sync) {
@@ -2248,7 +2279,7 @@ public final class Main {
                     m.put("tabs", w == null ? 0 : w.tabs.size());
                     m.put("active", w == null ? -1 : w.active);
                     java.util.List<String> labels = new java.util.ArrayList<>();
-                    if (w != null) for (Tab tab : w.tabs) labels.add(tab.label());
+                    if (w != null) for (Tab tab : w.tabs) labels.add(tab.label(cfg.progressShow));
                     m.put("titles", labels);
                     // screen coordinates of each tab label (`B25`): automation
                     // needs them to click the strip, and the app is the only one
@@ -2754,6 +2785,7 @@ public final class Main {
 
         private void applyLive(Config c, Tab t) {
             t.term.setScrollbackLimit(c.scrollback);
+            t.term.shellNotifySecs = c.shellNotifySecs;
             t.term.defaultCursorShape = c.cursorShape;
             t.term.defaultCursorBlink = c.cursorBlink;
             t.term.cursorShape = c.cursorShape;

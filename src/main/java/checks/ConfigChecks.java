@@ -18,6 +18,12 @@ public final class ConfigChecks {
         keys(c);
         errors(c);
         editor(c);
+        try {
+            shellNotifySecs(c);
+            progressShow(c);
+        } catch (Exception e) {
+            c.is("a config key could not be checked: " + e, false);
+        }
     }
 
     private static Config load(Check c, String content) throws Exception {
@@ -69,6 +75,43 @@ public final class ConfigChecks {
         c.eq("a true colour stays", term.Theme.bright(Color.TRUECOLOR | 0x123456),
                 Color.TRUECOLOR | 0x123456);
         c.eq("the default colour stays", term.Theme.bright(Color.DEFAULT), Color.DEFAULT);
+    }
+
+    /**
+     * `B93`: `shell_notify_secs` — the floor under the `133;D` notice. `none`,
+     * `off` and `0` all mean "never", and a value a clock cannot hold is refused
+     * with the key's name, so the owner sees it in the config errors.
+     */
+    private static void shellNotifySecs(Check c) throws Exception {
+        c.eq("ten seconds by default", Config.load(null).shellNotifySecs, 10);
+        for (String v : new String[] {"none", "off", "0"}) {
+            c.eq("'" + v + "' never notifies", load(c, "shell_notify_secs " + v + "\n").shellNotifySecs, 0);
+        }
+        c.eq("a number is the floor", load(c, "shell_notify_secs 45\n").shellNotifySecs, 45);
+        c.eq("and the ceiling is taken", load(c, "shell_notify_secs 3600\n").shellNotifySecs, 3600);
+        Config over = load(c, "shell_notify_secs 3601\n");
+        c.eq("past the ceiling it is refused", over.shellNotifySecs, 10);
+        c.is("and the error names the key", over.errors.get(0).contains("shell_notify_secs"));
+        Config bad = load(c, "shell_notify_secs soon\n");
+        c.eq("a word that is not a number keeps the default", bad.shellNotifySecs, 10);
+        c.is("and is reported", bad.errors.get(0).contains("not a number"));
+        Config neg = load(c, "shell_notify_secs -5\n");
+        c.eq("a negative floor is refused", neg.shellNotifySecs, 10);
+    }
+
+    /**
+     * `B93`: `progress_show` — the bar (default), the percentage on the title, or
+     * nowhere. A word that is none of the three is refused and the default stays.
+     */
+    private static void progressShow(Check c) throws Exception {
+        c.eq("the bar is the default", Config.load(null).progressShow, ui.Progress.BAR);
+        c.eq("none is none", load(c, "progress_show none\n").progressShow, ui.Progress.NONE);
+        c.eq("title puts it on the name", load(c, "progress_show title\n").progressShow, ui.Progress.TITLE);
+        c.eq("and bar can be said", load(c, "progress_show bar\n").progressShow, ui.Progress.BAR);
+        c.eq("the case does not matter", load(c, "progress_show TITLE\n").progressShow, ui.Progress.TITLE);
+        Config bad = load(c, "progress_show both\n");
+        c.eq("a word that is not a face keeps the bar", bad.progressShow, ui.Progress.BAR);
+        c.is("and says which key it was", bad.errors.get(0).contains("progress_show"));
     }
 
     private static void keys(Check c) {

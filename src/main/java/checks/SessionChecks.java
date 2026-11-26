@@ -171,7 +171,10 @@ public final class SessionChecks {
         c.eq("a directory in it is its own name", util.Cwd.name(home + "/src"), "src");
         c.eq("and any other directory is too", util.Cwd.name("/usr/share"), "share");
         c.eq("a trailing slash does not change the name", util.Cwd.name("/tmp/x/"), "x");
-        c.eq("the root has no name", util.Cwd.name("/"), null);
+        c.eq("the root reads /", util.Cwd.name("/"), "/");
+        term.Term root = new term.Term(8, 2);
+        root.shellCwd = "/";
+        c.eq("so a tab at the root says / and not the app's name", root.windowTitle(), "/");
         c.eq("nor does an empty answer", util.Cwd.name(""), null);
         c.eq("a title that is the home path reads ~", util.Cwd.under(home), "~");
         c.eq("one under it reads ~/src", util.Cwd.under(home + "/src"), "~/src");

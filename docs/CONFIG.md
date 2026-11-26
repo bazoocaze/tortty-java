@@ -22,6 +22,8 @@ after SECS seconds, used by automation), `-V`/`--version`, `--prof`, `--no-vsync
 | key | default | what it does |
 |---|---|---|
 | `shell` | empty | initial program; empty = `$SHELL` (`--cmd` wins) |
+| `shell_notify_secs` | `10` | the `133;D` rule: a command that ran this long notifies when it ends, whatever its status (`exit 0 · 12.4 s`, through the same pipeline as `OSC 9`, so where the user is decides whether it marks the tab or only joins the list). A fast command means the owner was watching, so speed alone is never news. `none`/`off`/`0` = the `D` never notifies. Needs the shell to send the marks (`OSC 133`) |
+| `progress_show` | `bar` | where a program's progress shows (`OSC 9;4`): `bar` (the 2 px bar at the foot of the tab label and of the workspace card), `title` (the percentage on the label — the only label a one-tab window has — and the state's word when the program gave no measure: `working`, `error`, `paused`) or `none` (it stays in the term and is not drawn). Progress is a state, not a call: it never marks a tab and ends by itself |
 | `term` | empty | `$TERM` the child sees; empty = `xterm-256color` (`B67`). Names the terminal to the programs inside, and `chafa` — which picks a picture format **only** by this name, probing nothing — draws character art under the default. `foot` gets sixel (its terminfo is everywhere), `xterm-kitty` kitty graphics (its terminfo ships with kitty alone) |
 | `font_family` | `DejaVu Sans Mono` | monospaced family, or a **list**: `Cascadia Mono, Consolas` takes the first name that is installed and puts the rest ahead of the built-in per-glyph chain; with none installed it falls back to `Monospaced` |
 | `font_size` | `17` | points (4..96), converted with the desktop's dpi — see below |

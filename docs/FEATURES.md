@@ -21,14 +21,25 @@ Features implemented in the Java version of TorTTY.
   already exact), and a reverse-video cell keeps the palette as it is — there the
   glyph wears the background.
 - DEC graphics G0/G1 (`ESC(0`, `ESC)0`) for mc box-drawing.
+- `DCS` queries with an answer: `DECRQSS` (`DCS $ q Pt ST`) reports what the
+  terminal really keeps — the pen (`m`, from a reset, defaults silent), the
+  scroll region (`r`) and the cursor style (` q`) — and gives the standard
+  `DCS 0$r` to everything else, including a conformance level never claimed;
+  `XTGETTCAP` (`DCS + q`) answers `Co` 256, `RGB` 8 and `TN` with its own name,
+  in hex out as in hex in, and the negative to every other name, key names
+  included (what a key sends depends on the keyboard flags in force).
 - OSC 0/2 (title), 4 (palette query/set), 7 (cwd and title fallback), 8
   (per-cell link), 133 (prompt marks: where the prompt starts, where the command
   starts, where the output starts and how it ended, with the status — kept on
   **absolute** lines so scrolling and output do not move them, at most 512 per
   tab, and a mark whose line fell out of the history is dropped; `Ctrl+Shift+Up`
   / `Down` puts the previous/next prompt on the first row and does nothing at the
-  ends), 9/777 (notifications) and `9;4` (the mintty/ConEmu progress
-  form: a two-pixel bar on the bottom of the tab label and of the workspace
+  ends; a command that ran at least `shell_notify_secs` raises a notification
+  when its `D` arrives — `exit 3 · 12.4 s`, a fast command being no news because
+  somebody was watching), 9/777 (notifications) and `9;4` (the mintty/ConEmu progress
+  form, drawn where `progress_show` says: a two-pixel bar on the bottom of the
+  tab label and of the workspace card by default, the percentage on the label
+  under `title`, nothing under `none`, still in the shade of the state — green working, red error, yellow
   card, still in the shade of the state — green working, red error, yellow
   waiting, and the indeterminate one as a translucent band of the full width,
   filled in **pixels** so 37% of a 20-cell tab is 7.4 cells of ink; `0` takes it
@@ -439,7 +450,9 @@ Features implemented in the Java version of TorTTY.
   that one), else the basename of the `OSC 7` the shell announced (only when it
   is a directory, because it goes stale), else `tortty-java` — kept fresh by a 1 s
   reading of the child even when no cwd moved, so a restored tab does not keep the
-  name its fresh shell was born with; the home directory itself reads `~` (and a
+  name its fresh shell was born with; the home directory reads `~`, the root
+  reads `/` (a place with no last component, which used to fall through to the
+  app's own name), and a
   title that carries the whole path, which is what a prompt writing `$PWD` sends
   as `OSC 2`, reads `~/sub`), then a cut at 24 characters and a `•` marker
   when a background tab received a notification; the window title is that title

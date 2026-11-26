@@ -46,15 +46,19 @@ public final class Cwd {
 
     /**
      * The name a directory reads as on a tab: the home directory is {@code ~},
-     * everything else its last component ({@code /usr/share} is {@code share}).
-     * A tab in {@code ~/src} reads {@code src}, like the Rust version and like a
-     * prompt does.
+     * the root is {@code /}, and everything else its last component
+     * ({@code /usr/share} is {@code share}). A tab in {@code ~/src} reads
+     * {@code src}, like the Rust version and like a prompt does. The root has no
+     * last component, so it used to read as nothing at all and the tab fell back
+     * to the app's name — a place the tab really is, reported as a name it is not
+     * (`B93`).
      *
      * @return the name, or {@code null} when there is nothing to name
      */
     public static String name(String dir) {
         String d = first(dir);
         if (d == null) return null;
+        if (d.equals("/")) return "/";
         if (d.equals(home()) || d.equals(home() + "/")) return "~";
         String n = new java.io.File(d).getName();
         return n.isEmpty() ? null : n;
