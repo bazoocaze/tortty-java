@@ -2484,8 +2484,10 @@ ask, so the four agree without a frame.
 sends `$qm`, `$qr` and `+q436F` sees `P1$r0m`, `P1$r1;24r` and
 `P1+r436F=323536` echoed on its own pty; a 3.3 s command under a 2 s floor leaves
 `notif = exit 0 · 3.3 s`; and with `progress_show title` the label reads `/ 42%`
-while `bar` and `none` leave it plain. Two deliberate departures from Rust, both
-written down: entry 200 of the palette is reported as `48;5;200` (Rust answers
-`292`, which is not an SGR parameter), and the documented `;` between two
-`XTGETTCAP` names is accepted as well as the hex-encoded separator. Gate green,
-selftest 1962, render 109.
+while `bar` and `none` leave it plain. Two details were read as departures from
+Rust until the other repo was checked: entry 200 of the palette is reported as
+`48;5;200` and the documented literal `;` between two `XTGETTCAP` names is
+accepted — and Rust's `d602118`, the same day, had already made both of those the
+rule there too, for the same reasons (a bare `292` is not a parameter a program
+can send back, and the separator is documented as a literal). The two versions
+agree. Gate green, selftest 1962, render 109.
