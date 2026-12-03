@@ -84,7 +84,27 @@ public final class Term {
     public long nowMs;
     /** How long a command must run to notify when it ends; 0 = never (`B93`). */
     public int shellNotifySecs = 10;
-    /** When the command in flight started, or -1 when none is known (`B93`). */
+    /** Cap of the write record (`B80`): past it, every line counts as written. */
+    private static final int WRITE_RECORD_MAX = 1024;
+    /**
+     * Absolute lines the program **wrote** since the last {@link #clearWritten}
+     * (`B80`): the record the app reads to drop a selection sitting under a
+     * rewritten line. Movement never lands here — a full-screen scroll takes the
+     * content into the history with its absolute line intact, so the anchors
+     * still name what they named; a write replaces what was under the anchor and
+     * the copy would come out different from the screen.
+     */
+    private long[] written = new long[64];
+    private int writtenCount;
+    /** The record overflowed: every line now counts as written (`B80`). */
+    private boolean writtenFlood;
+    /**
+     * When the command in flight started (`133;C`), or -1 when none is known
+     * (`B93`). `133;B` only ends the prompt, so it starts no clock: the time the
+     * prompt sat there, and what the user spent typing into it, is not the
+     * command's. A `D` with no `C` before it has no duration — and no duration
+     * means silence, not a guess.
+     */
     private long cmdStartMs = -1;
     /** `OSC 133` prompt marks: where each prompt and command starts (`B39`). */
     public final Marks marks = new Marks();
@@ -412,6 +432,7 @@ public final class Term {
         boolean wasSync = sync;
         penFg = DEFAULT; penBg = DEFAULT; penAttr = 0; penUl = 0; penUlColor = DEFAULT; insert = false;
         cmdStartMs = -1;
+        clearWritten();
         charsetG0 = Charset.ASCII; charsetG1 = Charset.ASCII; useG1 = false;
         decckm = false; lnm = false; alt = false; keypadApp = false;
         origin = false; autowrap = true;
@@ -754,6 +775,47 @@ public final class Term {
 
     /** Absolute line shown at view row {@code y}. */
     public long absoluteLine(int y) { return totalLines + y - viewOff; }
+
+    /** Forgets the write record (`B80`); the app calls it before each feed. */
+    public void clearWritten() {
+        writtenCount = 0;
+        writtenFlood = false;
+    }
+
+    /**
+     * A write happened on view row {@code y}: its absolute line goes on the
+     * record (`B80`). A flood — a full-screen rewrite names every row, and a
+     * program writing faster than a screen's worth per feed is not something a
+     * selection can follow — makes every line count, so a late write cannot
+     * escape the check by falling off the cap.
+     */
+    private void noteWrite(int y) {
+        if (writtenFlood) return;
+        if (writtenCount >= WRITE_RECORD_MAX) {
+            writtenFlood = true;
+            return;
+        }
+        if (writtenCount == written.length) {
+            written = java.util.Arrays.copyOf(written, written.length * 2);
+        }
+        written[writtenCount++] = totalLines + y;
+    }
+
+    /**
+     * Did the program write inside the absolute lines {@code first}..{@code last}
+     * since the last {@link #clearWritten} (`B80`)? The contract is whole-drop:
+     * any written line under the selection means the copy would come out
+     * different from what the screen shows, so the selection goes. Columns play
+     * no part — a rewrite of a covered row kills it, flow or block.
+     */
+    public boolean writtenUnder(long first, long last) {
+        if (writtenFlood) return true;
+        for (int i = 0; i < writtenCount; i++) {
+            long l = written[i];
+            if (l >= first && l <= last) return true;
+        }
+        return false;
+    }
 
     private Row historyRow(long abs) {
         long base = totalLines - hist.size();
@@ -1412,6 +1474,7 @@ public final class Term {
             link[i + 1] = penLink;
         }
         lastChar = c;
+        noteWrite(cy);
         dirty[cy] = true;
         cx += w;
         // `?7l`: the last column is the end of the line, and the next glyph
@@ -1531,7 +1594,15 @@ public final class Term {
         // the scrollback, a region scroll has none and drops them.
         Integer floor = top == 0 ? -(histCap + 1) : null;
         for (int r = 0; r < n; r++) images.scroll(top, bot, floor);
-        if (!alt && top == 0) {
+        // The whole screen is the only scroll whose content keeps its absolute
+        // line, because only it goes into the history. A region — even one that
+        // starts at row 0, which is what a pager's `CSI 1;4r` sets — scrolls its
+        // own rows and drops the one that leaves: nothing leaves the screen, so
+        // there is nothing to remember, and every row of it now shows text its
+        // anchor does not name (`B80`).
+        boolean full = top == 0 && bot == rows - 1;
+        if (alt || !full) for (int y = top; y <= bot; y++) noteWrite(y);
+        if (!alt && full) {
             for (int r = 0; r < n; r++) {
                 int off = (top + r) * cols;
                 int[] t = new int[cols];
@@ -1598,6 +1669,8 @@ public final class Term {
     private void scrollDown(int n) {
         if (n <= 0) return;
         if (n > (bot - top + 1)) n = bot - top + 1;
+        // downwards the content does not keep its absolute line (`B80`)
+        for (int y = top; y <= bot; y++) noteWrite(y);
         for (int r = 0; r < n; r++) {
             for (int y = bot; y > top; y--) {
                 int src = (y - 1) * cols, dst = y * cols;
@@ -2080,12 +2153,10 @@ public final class Term {
                 // a status that is not a number travels as "no status"
             }
         }
-        // `B93`: the shell already said when the command started, so the end can
-        // say how long it took. A shell that skips `B` still opens with `C`, and
-        // the wait starts there.
-        if (k == Marks.Kind.COMMAND_START) {
-            cmdStartMs = nowMs;
-        } else if (k == Marks.Kind.OUTPUT_START && cmdStartMs < 0) {
+        // `B93`: the wait is the `C` and nothing else — the moment the command
+        // began to produce output. `B` ends the prompt, and counting from there
+        // would bill the typing (and the prompt sitting idle) to the command.
+        if (k == Marks.Kind.OUTPUT_START) {
             cmdStartMs = nowMs;
         } else if (k == Marks.Kind.COMMAND_END) {
             commandDone(status);
@@ -2099,6 +2170,9 @@ public final class Term {
      * whatever the status was, because the point is the wait, not the verdict —
      * through the same pipeline as `OSC 9`: where the user is decides whether it
      * marks the tab or only joins the list (`B93`).
+     *
+     * <p>A `D` with no `C` before it says nothing: the length is unknown, and a
+     * notice that has to guess its own duration is worse than no notice.
      */
     private void commandDone(Integer status) {
         long start = cmdStartMs;
@@ -2960,6 +3034,9 @@ public final class Term {
      */
     private void eraseCells(int from, int n) {
         if (n <= 0) return;
+        // an erase replaces what was on the rows: for the selection record it is
+        // a write of blanks, not a move (`B80`)
+        for (int y = from / cols; y <= (from + n - 1) / cols && y < rows; y++) noteWrite(y);
         blankRange(from, n);
         images.eraseCells(from / cols, from % cols, n);
     }
@@ -3030,6 +3107,7 @@ public final class Term {
         if (n <= 0) return;
         if (cy < top || cy > bot) return;
         if (n > (bot - cy + 1)) n = bot - cy + 1;
+        for (int y = cy; y <= bot; y++) noteWrite(y);
         for (int k = 0; k < n; k++) {
             for (int y = bot; y > cy; y--) {
                 int src = (y - 1) * cols, dst = y * cols;
@@ -3048,6 +3126,7 @@ public final class Term {
         if (n <= 0) return;
         if (cy < top || cy > bot) return;
         if (n > (bot - cy + 1)) n = bot - cy + 1;
+        for (int y = cy; y <= bot; y++) noteWrite(y);
         for (int k = 0; k < n; k++) {
             for (int y = cy; y < bot; y++) {
                 int src = (y + 1) * cols, dst = y * cols;
@@ -3063,6 +3142,7 @@ public final class Term {
     }
 
     private void ich(int n) {
+        noteWrite(cy);
         if (n <= 0) return;
         if (n > cols - cx) n = cols - cx;
         int base = cy * cols;
@@ -3079,6 +3159,7 @@ public final class Term {
     }
 
     private void dch(int n) {
+        noteWrite(cy);
         if (n <= 0) return;
         if (n > cols - cx) n = cols - cx;
         int base = cy * cols;
@@ -3095,6 +3176,7 @@ public final class Term {
     }
 
     private void ech(int n) {
+        noteWrite(cy);
         if (n <= 0) return;
         if (n > cols - cx) n = cols - cx;
         int base = cy * cols;

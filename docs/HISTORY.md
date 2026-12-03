@@ -2491,3 +2491,27 @@ accepted — and Rust's `d602118`, the same day, had already made both of those 
 rule there too, for the same reasons (a bare `292` is not a parameter a program
 can send back, and the separator is documented as a literal). The two versions
 agree. Gate green, selftest 1962, render 109.
+
+## 2026-12-01 — four gestures the Rust version answers (`B94`)
+
+**Context.** The `133;D` notice billed the prompt to the command, a selection
+survived the program rewriting the text under it, the wheel did nothing at all on
+the alternate screen, and a copy that failed was only a line on a stderr nobody
+sees when the app is started from a menu.
+
+**Activities.** `133;B` no longer opens the clock — `C` does, and a `D` with no
+`C` says nothing. `Term` records the lines a chunk wrote (`WRITE_RECORD_MAX`,
+flood counts every line), the app clears it before each feed and `TermPanel` drops
+a selection whose span any recorded line falls inside; scrolling records nothing.
+`ui/Wheel` decides whose the wheel is (history, child mouse, child arrows, nothing)
+with the alternate screen never yielding history, and the scrollbar is not drawn
+there. `ui/Clip` speaks once per kind for the unasked failures and every time for
+the chord, wired to the toast the app already had. Found on the way: a scroll
+region anchored at row 0 pushed its rows into the history, which Rust does not do.
+
+**Result.** Live: a 15 s idle prompt plus a 1 s command leaves `notifs = 0` while a
+3.2 s command reports `exit 0 · 3.0 s`; a child rewriting the selected row clears
+the highlight; the wheel on the alternate screen delivered `ESC[A`×3 and `ESC[B`×2.
+The failed copy cannot be produced on a working X11 (the toolkit takes the
+clipboard), so it is rehearsed through a writer seam instead: chord speaks twice,
+a copy that lands stays silent. Gate green, selftest 2002, render 114.

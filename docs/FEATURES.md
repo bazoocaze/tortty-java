@@ -36,7 +36,8 @@ Features implemented in the Java version of TorTTY.
   / `Down` puts the previous/next prompt on the first row and does nothing at the
   ends; a command that ran at least `shell_notify_secs` raises a notification
   when its `D` arrives — `exit 3 · 12.4 s`, a fast command being no news because
-  somebody was watching), 9/777 (notifications) and `9;4` (the mintty/ConEmu progress
+  somebody was watching — and the clock opens at `C`, the first output, so the
+  prompt and the typing are not billed to the command), 9/777 (notifications) and `9;4` (the mintty/ConEmu progress
   form, drawn where `progress_show` says: a two-pixel bar on the bottom of the
   tab label and of the workspace card by default, the percentage on the label
   under `title`, nothing under `none`, still in the shade of the state — green working, red error, yellow
@@ -394,7 +395,9 @@ Features implemented in the Java version of TorTTY.
   because no protocol has a wheel release). The wheel reads history when the
   child is not tracking the mouse (or with Shift); a detent and a touchpad
   fraction are distinguished, and the fraction accumulates until it completes
-  a notch.
+  a notch. On the **alternate screen** the wheel is never history: it belongs to
+  the program, and a program that tracks nothing gets one arrow key per notch
+  instead of a dead gesture — the scrollbar is not drawn there at all (`B94`).
 - Links come in two kinds. A cell can **state** one with `OSC 8`, and most
   programs do not; what `git log`, `cargo` and `grep` print is text. So the
   visible rows are also **read**: a printed `https://`, `http://`, `file://`,
@@ -416,6 +419,14 @@ Features implemented in the Java version of TorTTY.
   newline inside the paragraph. A double click ends a word only at whitespace, so
   a path comes out whole. The PRIMARY selection is set on release (button
   2 pastes it); the CLIPBOARD is set with `copy_on_select` or Ctrl+Shift+C.
+  A program that writes a line under the selection **drops it whole** (`B94`):
+  the span is one thing, and once the text under it changed a copy would carry
+  half of one reading and half of another. Scrolling writes nothing, so reading
+  the history during a flood keeps the selection.
+- A copy that does not land **says so** (`B94`): the chord and its menu row every
+  time, the unasked ones — the drag's PRIMARY, a program's `OSC 52`, a paste from
+  a clipboard that cannot be read — one line the first time, because the fact
+  does not change between two drags.
 - Paste with Ctrl+Shift+V (CLIPBOARD) or the middle button (PRIMARY), both
   respecting bracketed paste.
 - OSC 8 links: Ctrl underlines links and Ctrl+click opens `http/https/file/ftp/mailto`.

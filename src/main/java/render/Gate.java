@@ -85,6 +85,7 @@ public final class Gate {
         theTabStripWearsTheTheme();
         theDividerWearsTheChromesGrey();
         theProgressBarFollowsTheReport();
+        theCopyThatCannotLandSaysSo();
         thePopupWearsTheTheme();
         theDialogsTakeTheChromesFont();
         theToolTipRunsAPointUnderTheChrome();
@@ -535,6 +536,36 @@ public final class Gate {
                 img.getRGB(320, sel.y + sel.height + 1) & 0xFFFFFF, 0x000000);
         eq("the page is the background",
                 img.getRGB(320, 80) & 0xFFFFFF, 0x000000);
+    }
+
+    /**
+     * `B94`: a copy a chord asked for and did not get is said out loud, every
+     * time — a key that silently does nothing is found out at the paste, with
+     * the text gone. The rehearsal replaces the writer, because a live X11
+     * session cannot produce the failure: the toolkit takes the clipboard
+     * whenever it can, and the case where it cannot is the case with no display,
+     * where there is no window to say anything in.
+     */
+    private static void theCopyThatCannotLandSaysSo() {
+        Term t = new Term(20, 3);
+        feed(t, "COPY THIS TEXT");
+        TermPanel p = panel(t);
+        p.selectForCheck(0, 0, 5, 0);
+        is("the selection covers the first six cells", p.hasSelection());
+
+        java.util.List<String> said = new java.util.ArrayList<>();
+        p.setOnNotice((title, detail) -> said.add(title + ": " + detail));
+        p.setClipWriter((primary, text) -> false);   // the session has no clipboard
+        p.copySelectionNow();
+        is("the chord speaks when the copy does not land", said.size() == 1);
+        is("and the words say what is missing",
+                said.get(0).startsWith("Copy: ") && said.get(0).contains(ui.Clip.GONE));
+        p.copySelectionNow();
+        is("a chord speaks again the second time", said.size() == 2);
+
+        p.setClipWriter((primary, text) -> true);    // and now it lands
+        p.copySelectionNow();
+        is("a copy that lands says nothing", said.size() == 2);
     }
 
     /**

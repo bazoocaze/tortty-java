@@ -43,6 +43,7 @@ public final class TermChecks {
         aBlockSelectionKeepsItsColumns(c);
         theShellSaysWhereThePromptIs(c);
         aLongCommandNotifiesWhenItEnds(c);
+        aWrittenLineDropsTheSelection(c);
         logicalLines(c);
         resizing(c);
         theReaderKeepsHisPlace(c);
@@ -545,18 +546,39 @@ public final class TermChecks {
      * A fast command means somebody was watching, so speed alone never notifies.
      */
     private static void aLongCommandNotifiesWhenItEnds(Check c) {
+        // the order a shell sends it in: the prompt, the end of the prompt, the
+        // command running (`C`), the output, the end
         Term t = new Term(20, 4);
         t.nowMs = 1_000;
-        Check.feed(t, E + "]133;B" + E + "\\");
-        Check.feed(t, "make\\r\\n");
+        Check.feed(t, E + "]133;A" + E + "\\" + "$ " + E + "]133;B" + E + "\\");
+        Check.feed(t, "make\r\n" + E + "]133;C" + E + "\\");
         t.nowMs = 13_400;
-        Check.feed(t, E + "]133;C" + E + "\\" + "ok\\r\\n" + E + "]133;D;0" + E + "\\");
+        Check.feed(t, "ok\r\n" + E + "]133;D;0" + E + "\\");
         c.eq("a command of 12.4 s with a 10 s floor notifies", t.notifs, 1L);
         c.eq("and the notice says the exit and the duration", t.notifText, "exit 0 \u00b7 12.4 s");
 
+        // the clock is the `C`, not the `B`: what the prompt sat there, and what
+        // the user spent typing into it, is not the command's time
+        Term prompt = new Term(20, 4);
+        prompt.nowMs = 0;
+        Check.feed(prompt, E + "]133;A" + E + "\\" + "$ " + E + "]133;B" + E + "\\");
+        prompt.nowMs = 20_000;
+        Check.feed(prompt, "true\r\n" + E + "]133;C" + E + "\\");
+        prompt.nowMs = 22_000;
+        Check.feed(prompt, E + "]133;D;0" + E + "\\");
+        c.eq("20 s at the prompt plus a 2 s command is not news", prompt.notifs, 0L);
+
+        // no `C`, no duration — and no duration means silence, not a guess
+        Term noC = new Term(20, 4);
+        noC.nowMs = 0;
+        Check.feed(noC, E + "]133;A" + E + "\\" + "$ " + E + "]133;B" + E + "\\");
+        noC.nowMs = 600_000;
+        Check.feed(noC, E + "]133;D;0" + E + "\\");
+        c.eq("a B with no C before the D has no duration", noC.notifs, 0L);
+
         Term quick = new Term(20, 4);
         quick.nowMs = 1_000;
-        Check.feed(quick, E + "]133;B" + E + "\\" + "ls\\r\\n");
+        Check.feed(quick, E + "]133;B" + E + "\\" + "ls\r\n" + E + "]133;C" + E + "\\");
         quick.nowMs = 4_000;
         Check.feed(quick, E + "]133;D;0" + E + "\\");
         c.eq("a command of 3 s is not news", quick.notifs, 0L);
@@ -564,7 +586,7 @@ public final class TermChecks {
         Term slow = new Term(20, 4);
         slow.nowMs = 0;
         slow.shellNotifySecs = 0;
-        Check.feed(slow, E + "]133;B" + E + "\\");
+        Check.feed(slow, E + "]133;C" + E + "\\");
         slow.nowMs = 600_000;
         Check.feed(slow, E + "]133;D;2" + E + "\\");
         c.eq("a floor of zero never notifies", slow.notifs, 0L);
@@ -572,37 +594,109 @@ public final class TermChecks {
         Term failed = new Term(20, 4);
         failed.nowMs = 0;
         failed.shellNotifySecs = 1;
-        Check.feed(failed, E + "]133;B" + E + "\\");
+        Check.feed(failed, E + "]133;C" + E + "\\");
         failed.nowMs = 187_000;
         Check.feed(failed, E + "]133;D;3" + E + "\\");
         c.eq("a failed command notifies too", failed.notifs, 1L);
         c.eq("with its exit and its minutes", failed.notifText, "exit 3 \u00b7 3m 07s");
 
-        // a shell that skips `B` still starts the wait at `C`
         Term skip = new Term(20, 4);
         skip.nowMs = 0;
         Check.feed(skip, E + "]133;C" + E + "\\");
         skip.nowMs = 11_000;
         Check.feed(skip, E + "]133;D" + E + "\\");
-        c.eq("a shell that skips B is measured from C", skip.notifs, 1L);
-        c.eq("and a D without a status is exit 0", skip.notifText, "exit 0 \u00b7 11.0 s");
+        c.eq("a D without a status is exit 0", skip.notifText, "exit 0 \u00b7 11.0 s");
 
         // the next command is a new wait, not the previous one's
         Term two = new Term(20, 4);
         two.nowMs = 0;
-        Check.feed(two, E + "]133;B" + E + "\\");
+        Check.feed(two, E + "]133;C" + E + "\\");
         two.nowMs = 20_000;
         Check.feed(two, E + "]133;D;0" + E + "\\");
         Check.feed(two, E + "]133;A" + E + "\\" + E + "]133;B" + E + "\\");
-        two.nowMs = 21_000;
+        two.nowMs = 30_000;
+        Check.feed(two, E + "]133;C" + E + "\\");
+        two.nowMs = 31_000;
         Check.feed(two, E + "]133;D;0" + E + "\\");
-        c.eq("the second command's clock starts at its own B", two.notifs, 1L);
+        c.eq("the second command's clock starts at its own C", two.notifs, 1L);
 
         // no command known at all: a lone `D` is not a 30-minute build
         Term lone = new Term(20, 4);
         lone.nowMs = 900_000;
         Check.feed(lone, E + "]133;D;0" + E + "\\");
         c.eq("a D with nothing before it is no wait", lone.notifs, 0L);
+    }
+
+    /**
+     * `B80`: the write record — a line the program wrote under the selection
+     * drops it whole, while movement keeps it, because a full-screen scroll
+     * takes the content into the history with its absolute line intact.
+     */
+    private static void aWrittenLineDropsTheSelection(Check c) {
+        Term t = new Term(10, 4);
+        Check.feed(t, "0123456789");
+        long first = t.absoluteLine(0);
+        t.clearWritten();
+        Check.feed(t, "\rXX"); // the progress line rewrites row 0 in place
+        c.is("a write under the selection is on the record",
+                t.writtenUnder(first, first));
+        c.is("and a selection that covers that line goes", !t.writtenUnder(first + 1, first + 3)
+                || t.writtenUnder(first, first + 3));
+
+        // a scroll is not a write: the line keeps its absolute number
+        Term scrolled = new Term(10, 4);
+        Check.feed(scrolled, "0123456789");
+        long line = scrolled.absoluteLine(0);
+        scrolled.clearWritten();
+        for (int i = 0; i < 8; i++) Check.feed(scrolled, "\r\n");
+        c.is("a scroll writes nothing", !scrolled.writtenUnder(line, line));
+        c.is("and the line kept its number in the buffer",
+                line >= scrolled.absFirst() && line <= scrolled.totalLines());
+
+        // an erase replaces what was on the row: it is a write of blanks
+        Term erased = new Term(10, 4);
+        Check.feed(erased, "0123456789\r\n0123456789");
+        long row0 = erased.absoluteLine(0);
+        erased.clearWritten();
+        Check.feed(erased, E + "[1;1H" + E + "[2K");
+        c.is("an erase on the selection counts as a write", erased.writtenUnder(row0, row0));
+
+        // a write off the selection leaves it alone
+        Term off = new Term(10, 4);
+        Check.feed(off, "0123456789\r\n0123456789");
+        long firstRow = off.absoluteLine(0);
+        off.clearWritten();
+        Check.feed(off, E + "[2;1H" + E + "[2K"); // row 1 only
+        c.is("a write off the selection leaves it", !off.writtenUnder(firstRow, firstRow));
+
+        // the clear is per feed: the previous feed's writes are forgotten
+        off.clearWritten();
+        c.is("clearWritten forgets what the last feed wrote", !off.writtenUnder(firstRow, firstRow + 3));
+
+        // a flood names every line, so a late write cannot slip through the cap
+        Term flood = new Term(10, 4);
+        flood.clearWritten();
+        for (int i = 0; i < 400; i++) Check.feed(flood, "0123456789\r\n");
+        c.is("a flood counts every line as written", flood.writtenUnder(0, 1_000_000));
+
+        // a region scroll moves rows without moving their absolute lines
+        Term region = new Term(10, 6);
+        Check.feed(region, E + "[1;4r");
+        Check.feed(region, "aaa\r\nbbb\r\nccc");
+        long inRegion = region.absoluteLine(1);
+        region.clearWritten();
+        Check.feed(region, E + "[4;1H\r\n"); // scroll inside the region
+        c.is("a region scroll is a write of its rows", region.writtenUnder(inRegion, inRegion));
+
+        // a region anchored at the top is still a region: its rows scroll and the
+        // one that leaves is dropped, not remembered as history
+        Term top = new Term(10, 6);
+        Check.feed(top, E + "[1;4r");
+        for (int i = 0; i < 6; i++) Check.feed(top, "line" + i + "\r\n");
+        c.eq("a region that starts at row 0 keeps no history", top.historySize(), 0);
+        Term whole = new Term(10, 6);
+        for (int i = 0; i < 6; i++) Check.feed(whole, "line" + i + "\r\n");
+        c.is("while the whole screen still does", whole.historySize() > 0);
     }
 
     /**

@@ -72,6 +72,11 @@ public final class TermPanel extends JPanel implements KeyListener {
     private int scrollbarGrab;
     private static final int SCROLLBAR_W = 8;
     private java.util.function.BiConsumer<Integer, Integer> onGridChange;
+    private java.util.function.BiConsumer<String, String> onNotice;
+    /** Which clipboard failures already spoke (`B94`). */
+    private final Clip clip = new Clip();
+    /** Where a copy goes; the toolkit unless a check says otherwise (`B94`). */
+    private java.util.function.BiPredicate<Boolean, String> clipWriter = this::awtClipboard;
 
     private final java.util.HashMap<Integer, java.awt.Color> colorCache = new java.util.HashMap<>();
     private int lastPaintedCursorX = -1;    private int lastPaintedCursorY = -1;
@@ -347,6 +352,34 @@ public final class TermPanel extends JPanel implements KeyListener {
     }
     public void setOnGridChange(java.util.function.BiConsumer<Integer, Integer> c) { this.onGridChange = c; }
 
+    /** Where a notice the panel cannot draw itself goes: the window's toast (`B94`). */
+    public void setOnNotice(java.util.function.BiConsumer<String, String> c) { this.onNotice = c; }
+
+    /**
+     * Rehearsal (`B94`): puts a selection on the grid, so a check can ask what a
+     * copy does when it cannot land. The app never calls this — the mouse does,
+     * and a synthetic `MouseEvent` cannot be dispatched in the headless gate (it
+     * waits on an event queue nobody is pumping).
+     */
+    public void selectForCheck(int ax, int ay, int bx, int by) {
+        selAX = ax; selBX = bx;
+        selAbsAY = term.absoluteLine(ay); selAbsBY = term.absoluteLine(by);
+        selBlock = false;
+        selecting = false;
+        requestFullRepaint();
+    }
+
+    /**
+     * Where a copy goes (`B94`). The app always uses the toolkit's clipboard; a
+     * check replaces this so the failure — a session with no clipboard to write
+     * to — can be rehearsed, which a live X11 session cannot produce: the toolkit
+     * takes the clipboard whenever it can, so the copy only fails where there is
+     * no display to keep one, and there is no window there either.
+     */
+    public void setClipWriter(java.util.function.BiPredicate<Boolean, String> w) {
+        this.clipWriter = w == null ? this::awtClipboard : w;
+    }
+
     public void setTheme(Theme t) {
         this.theme = t;
         colorCache.clear();
@@ -479,13 +512,9 @@ public final class TermPanel extends JPanel implements KeyListener {
     public void checkClipboard() {
         if (term.clipSeq == lastClipSeq) return;
         lastClipSeq = term.clipSeq;
-        try {
-            java.awt.datatransfer.Clipboard cb =
-                    java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
-            if (cb == null) return;
-            cb.setContents(new java.awt.datatransfer.StringSelection(term.clipText), null);
-        } catch (Exception e) {
-            System.err.println("tortty-java: osc 52 clipboard failed: " + e);
+        if (!setClipboard(false, term.clipText)) {
+            // the program asked, the owner did not: one line the first time
+            clipTell(Clip.OSC52, "OSC 52", "the program put text on the clipboard");
         }
     }
 
@@ -854,6 +883,10 @@ public final class TermPanel extends JPanel implements KeyListener {
     }
 
     private Rectangle scrollbarRect() {
+        // a child on the alternate screen owns the grid: the history behind it
+        // is not what the user is looking at, so there is nothing to point at —
+        // and a thumb that cannot move is worse than none (`B94`, Rust `B85`)
+        if (term.inAltScreen()) return null;
         int hist = term.historySize();
         int h = term.rows * cellH();
         if (hist <= 0 || h <= 0) return null;
@@ -1745,6 +1778,25 @@ public final class TermPanel extends JPanel implements KeyListener {
         return Selection.contains(selectionSpan(), term.absoluteLine(y), x);
     }
 
+    /**
+     * `B80`: a line the program wrote under the selection drops it **whole** —
+     * a copy of text the screen no longer shows is the worst kind of wrong,
+     * because it is only found out at the paste, somewhere else. The term keeps
+     * the record of what the last feed wrote; this asks it and, when the answer
+     * is yes, lets go of both anchors. Columns play no part: any rewritten row
+     * the selection covers is enough, flow or block.
+     *
+     * @return whether the selection went
+     */
+    public boolean dropSelectionUnderWrites() {
+        if (!hasSelection()) return false;
+        Selection.Span span = selectionSpan();
+        if (!term.writtenUnder(span.first(), span.last())) return false;
+        clearSelection();
+        requestFullRepaint();
+        return true;
+    }
+
     private void clearSelection() {
         selAX = selBX = -1;
         selAbsAY = selAbsBY = -1;
@@ -1781,7 +1833,8 @@ public final class TermPanel extends JPanel implements KeyListener {
     }
 
     private void copySelection() {
-        setClipboard(false);
+        // the chord and the menu row are the same ask: both speak when they fail
+        copyAsked();
     }
 
     /**
@@ -1789,21 +1842,78 @@ public final class TermPanel extends JPanel implements KeyListener {
      * and an app that only reads the selection still finds the text.
      */
     private void copyOnSelection() {
-        setClipboard(true);
-        if (copyOnSelect) setClipboard(false);
+        // a drag's PRIMARY is unasked; a chord that asks is the one that speaks
+        copy(true, Clip.PRIMARY);
+        if (copyOnSelect) copy(false, Clip.ASKED);
     }
 
-    private void setClipboard(boolean primary) {
+    /**
+     * The Copy chord and its menu row (`B94`): this ask always speaks. Both
+     * targets are written — PRIMARY so an app that reads the selection finds
+     * the text, CLIPBOARD because that is what the chord is for — and the pair
+     * gets one verdict, the clipboard's, as the Rust version's `copy_both`
+     * returns the `set` and ignores the `set_primary`.
+     */
+    private void copyAsked() {
         String text = selectionText();
         if (text.isEmpty()) return;
+        boolean landed = setClipboard(false, text);
+        setClipboard(true, text);
+        if (!landed) {
+            clipTell(Clip.ASKED, "Copy", "the selection did not reach the CLIPBOARD");
+        }
+    }
+
+    /**
+     * Puts the selection on a clipboard and says so when it does not land
+     * (`B94`). {@code kind} is whose ask it was, which decides how loud the
+     * failure is — the chord every time, the rest once per kind.
+     */
+    private void copy(boolean primary, int kind) {
+        String text = selectionText();
+        if (text.isEmpty()) return;
+        if (setClipboard(primary, text)) return;
+        clipTell(kind, "Copy",
+                "the selection did not reach the " + (primary ? "PRIMARY" : "CLIPBOARD"));
+    }
+
+    /**
+     * Writes text to a clipboard. {@code false} means it did not land — no
+     * display to keep one, or the toolkit refused — and the caller says so in
+     * the voice its ask deserves.
+     */
+    private boolean setClipboard(boolean primary, String text) {
+        return clipWriter.test(primary, text);
+    }
+
+    /** The toolkit's clipboard, which answers false when it has none to write to. */
+    private boolean awtClipboard(boolean primary, String text) {
         try {
             java.awt.datatransfer.Clipboard cb = primary
                     ? java.awt.Toolkit.getDefaultToolkit().getSystemSelection()
                     : java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
-            if (cb == null) return; // PRIMARY is X11-only.
+            if (cb == null) return false; // PRIMARY is X11-only.
             cb.setContents(new java.awt.datatransfer.StringSelection(text), null);
-        } catch (Exception e) {
-            System.err.println("tortty-java: clipboard copy failed: " + e);
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Tells the owner a copy did not land, in the voice the ask deserves: a
+     * chord gets the box every time, the unasked kinds one log line the first
+     * time. The `kind` is what keeps a drag and a program's `OSC 52` from
+     * talking over each other (`B94`).
+     */
+    private void clipTell(int kind, String title, String what) {
+        if (!clip.tell(kind)) return;
+        String detail = what + " — " + Clip.GONE;
+        if (kind == Clip.ASKED) {
+            if (onNotice != null) onNotice.accept(title, detail);
+            else System.err.println("tortty-java: " + title + ": " + detail);
+        } else {
+            System.err.println("tortty-java: " + title + ": " + detail);
         }
     }
 
@@ -1820,12 +1930,16 @@ public final class TermPanel extends JPanel implements KeyListener {
             java.awt.datatransfer.Clipboard cb = primary
                     ? java.awt.Toolkit.getDefaultToolkit().getSystemSelection()
                     : java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
-            if (cb == null) return;
+            if (cb == null) {
+                clipTell(Clip.PASTE, "Paste", "there is nothing to paste from");
+                return;
+            }
             Object v = cb.getData(java.awt.datatransfer.DataFlavor.stringFlavor);
-            if (v == null) return;
+            if (v == null) return; // an empty clipboard is not an error
             pasteText(v.toString());
         } catch (Exception e) {
-            System.err.println("tortty-java: clipboard paste failed: " + e);
+            // a missing clipboard is the case where the chord looks like it worked
+            clipTell(Clip.PASTE, "Paste", "the clipboard could not be read");
         }
     }
 
@@ -1870,23 +1984,39 @@ public final class TermPanel extends JPanel implements KeyListener {
     private void sendMouseWheel(java.awt.event.MouseWheelEvent e) {
         double raw = -e.getPreciseWheelRotation(); // up is positive
         if (raw == 0.0 || !Double.isFinite(raw)) return;
-        if (!term.inAltScreen() && term.historySize() > 0
-                && (term.mouseMode == 0 || e.isShiftDown() || term.viewOff() > 0)) {
-            double lines = Math.abs(raw) == 1.0 ? raw * 3.0 : raw;
-            scrollFrac += lines;
-            int n = (int) scrollFrac;
-            if (n != 0) {
-                scrollFrac -= n;
-                term.scrollView(n);
-                requestFullRepaint();
+        switch (Wheel.owner(term.inAltScreen(), term.mouseMode, e.isShiftDown(),
+                term.viewOff(), term.historySize())) {
+            case Wheel.HISTORY -> {
+                double lines = Math.abs(raw) == 1.0 ? raw * 3.0 : raw;
+                scrollFrac += lines;
+                int n = (int) scrollFrac;
+                if (n != 0) {
+                    scrollFrac -= n;
+                    term.scrollView(n);
+                    requestFullRepaint();
+                }
             }
-            return;
+            case Wheel.CHILD_ARROWS -> {
+                // a pager reads arrows natively; one arrow per notch is the same
+                // count a mouse-reporting child would receive (`B94`)
+                if (pty == null || !insideGrid(e)) return;
+                int arrows = wheelNotches(raw);
+                if (arrows == 0) return;
+                byte[] bytes = input.Keys.encodeEvent(
+                        arrows > 0 ? java.awt.event.KeyEvent.VK_UP : java.awt.event.KeyEvent.VK_DOWN,
+                        '\0', 0, term.decckm, term.kbdFlags, input.Keys.EV_PRESS);
+                if (bytes != null) for (int i = 0; i < Math.abs(arrows); i++) pty.write(bytes);
+            }
+            case Wheel.CHILD_MOUSE -> {
+                if (pty == null || !insideGrid(e)) return;
+                int n = wheelNotches(raw);
+                if (n == 0) return;
+                int button = n > 0 ? input.Mouse.WHEEL_UP : input.Mouse.WHEEL_DOWN;
+                for (int i = 0; i < Math.abs(n); i++) sendMouseEvent(e, button, true, false);
+            }
+            default -> {
+            }
         }
-        if (pty == null || term.mouseMode == 0 || !insideGrid(e)) return;
-        int n = wheelNotches(raw);
-        if (n == 0) return;
-        int button = n > 0 ? input.Mouse.WHEEL_UP : input.Mouse.WHEEL_DOWN;
-        for (int i = 0; i < Math.abs(n); i++) sendMouseEvent(e, button, true, false);
     }
 
     /** One event is not one notch on a touchpad; a detent is, and X11 repeats it. */

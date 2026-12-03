@@ -1989,7 +1989,11 @@ public final class Main {
                 long feedT0 = System.nanoTime();
                 if (lat) System.err.printf("LAT feed-start t=%d len=%d%n", feedT0, chunk.length);
                 boolean wasSync = term.sync;
+                // `B80`: the write record is per feed, so what the check below
+                // reads is exactly what this chunk wrote
+                term.clearWritten();
                 term.feed(chunk, 0, chunk.length);
+                t.panel.dropSelectionUnderWrites();
                 if (lat) System.err.printf("LAT feed-end t=%d dur=%.3fms%n", System.nanoTime(), (System.nanoTime() - feedT0) / 1e6);
                 byte[] replies = term.takeChildOut();
                 if (replies.length > 0 && t.pty != null) t.pty.write(replies);
@@ -2064,6 +2068,9 @@ public final class Main {
 
         private void wireRest(final Tab t) {
             final Term term = t.term;
+            // `B94`: a copy the owner asked for and did not get is the window's
+            // to say — the panel cannot draw a box over a grid it does not own
+            t.panel.setOnNotice((title, detail) -> notice(title, detail, ui.Toast.Sev.WARN));
             t.panel.setOnGridChange((cols, rows) -> {
                 term.resize(cols, rows);
                 if (t.pty != null) t.pty.resize(cols, rows);
