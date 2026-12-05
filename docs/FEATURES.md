@@ -436,9 +436,10 @@ Features implemented in the Java version of TorTTY.
   clipboards and leaves, `q`/`Esc` leave. The span is the selection the mouse
   would draw — one painting, one truth — the view follows the cursor at the edges
   and the cursor blinks on the terminal's own timer. Every key belongs to the
-  mode while it lasts: the child sees none (the app's chords were served first,
-  so `Ctrl+Shift+F` still opens the search, and the bar taking the keyboard ends
-  the mode). Not wired: `n`/`N` do not walk the matches, which the Rust version
+  mode while it lasts — including the `y` or `q` that ends it, whose text reaches
+  the panel after the mode is gone — so the child sees none (the app's chords were
+  served first, so `Ctrl+Shift+F` still opens the search, and the bar taking the
+  keyboard ends the mode). Not wired: `n`/`N` do not walk the matches, which the Rust version
   does — the bar's own Enter does.
 - **The last command's output on the clipboard** (`Ctrl+Shift+Y`, `B95`): the
   range the `OSC 133` marks already name — `C` to `D`, or to the last line while

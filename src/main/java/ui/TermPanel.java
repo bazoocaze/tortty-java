@@ -49,6 +49,8 @@ public final class TermPanel extends JPanel implements KeyListener {
     private final java.util.HashSet<Integer> downKeys = new java.util.HashSet<>();
     private char kittyTypedChar; // text already sent as `CSI u`, dropped from keyTyped
     private long kittyTypedNanos;
+    private char modeTypedChar;  // the press the mode took; its text follows the mode's death
+    private long modeTypedNanos;
     private double wheelFrac, scrollFrac;
     private long lastWheelNanos;
     private int lastWheelDir;
@@ -1127,13 +1129,22 @@ public final class TermPanel extends JPanel implements KeyListener {
 
     @Override public void keyTyped(KeyEvent e) {
         // the mode owns the keyboard twice over: `keyPressed` consumes the press
-        // and this consumes the text it would otherwise type into the child (`B95`)
+        // and this consumes the text it would otherwise type into the child (`B95`).
+        // The press that *ends* the mode is the awkward one — `y` and `q` leave it
+        // on the press, and the text arrives after, so the character remembers it
+        // (the `y` that yanked was being typed into the child).
         if (copyMode) {
             e.consume();
             return;
         }
         char c = e.getKeyChar();
         if (c == KeyEvent.CHAR_UNDEFINED) return;
+        if (modeTypedChar != 0 && c == modeTypedChar
+                && System.nanoTime() - modeTypedNanos < 500_000_000L) {
+            modeTypedChar = 0;
+            e.consume();
+            return;
+        }
         // The key already left as a kitty `CSI ... u` with its text (flag 8/16).
         if (c == kittyTypedChar && System.nanoTime() - kittyTypedNanos < 20_000_000L) {
             kittyTypedChar = 0;
@@ -1159,6 +1170,16 @@ public final class TermPanel extends JPanel implements KeyListener {
         ctrlHeld(e.isControlDown());
         // the mode owns the keyboard: the child sees nothing while it lasts (the
         // app's chords were served before the panel was asked)
+        if (copyMode) {
+            // remember the text this press will also produce: the mode takes the
+            // press, and `keyTyped` must not hand the character to the child — not
+            // even when this press is the one that ends the mode (`B95`)
+            char tc = e.getKeyChar();
+            if (tc != KeyEvent.CHAR_UNDEFINED && tc >= 0x20 && tc != 0x7f) {
+                modeTypedChar = tc;
+                modeTypedNanos = System.nanoTime();
+            }
+        }
         if (copyMode && copyModeKey(e)) {
             e.consume();
             return;

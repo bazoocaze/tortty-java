@@ -1764,8 +1764,13 @@ public final class Main {
                 dropEmptyWorkspace(w);
                 return;
             }
-            // a viewer hands the view back to where it came from (`B95`)
-            if (back != null && w.tabs.contains(back)) w.active = w.tabs.indexOf(back);
+            // a viewer hands the view back to where it came from (`B95`) — and the
+            // pane is told, because the pane is what shows: `w.active` alone left
+            // the view on whichever neighbour the removal happened to select
+            int sel = back != null ? w.tabs.indexOf(back) : -1;
+            if (sel < 0) sel = Math.min(i, w.tabs.size() - 1);
+            w.pane.setSelectedIndex(sel);
+            w.active = sel;
             syncSide();
             if (w != front()) {
                 updateTitles(w);

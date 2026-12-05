@@ -626,6 +626,7 @@ public final class Gate {
         p.keyTyped(new java.awt.event.KeyEvent(p, java.awt.event.KeyEvent.KEY_TYPED,
                 System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_UNDEFINED, 'z'));
         eq("no byte reached the child: ", (int) (p.sentBytes() - before), 0);
+
         p.keyPressed(key(p, java.awt.event.KeyEvent.VK_DOWN, '\0'));
         p.keyPressed(key(p, java.awt.event.KeyEvent.VK_DOWN, '\0'));
         eq("the cursor walked to the third line: ", p.copyCursorRowForCheck(), 2);
@@ -651,7 +652,13 @@ public final class Gate {
         // `y` copies and leaves; the child saw no key at all
         java.util.List<String> wrote = new java.util.ArrayList<>();
         p.setClipWriter((primary, text) -> { wrote.add(text); return true; });
+        long beforeY = p.sentBytes();
         p.keyPressed(key(p, java.awt.event.KeyEvent.VK_Y, 'y'));
+        // the press ends the mode, so its text arrives with the mode already gone —
+        // it must not be typed into the child (a live probe caught the child echoing it)
+        p.keyTyped(new java.awt.event.KeyEvent(p, java.awt.event.KeyEvent.KEY_TYPED,
+                System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_UNDEFINED, 'y'));
+        eq("the yanking y stayed here: ", (int) (p.sentBytes() - beforeY), 0);
         is("`y` put the span on both clipboards", wrote.size() == 2);
         is("and the words are the span", wrote.size() == 2
                 && wrote.get(0).equals("bravo\ncharlie"));

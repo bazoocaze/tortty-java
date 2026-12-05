@@ -2541,3 +2541,14 @@ and `:q!` came back. Copy mode walked four rows, `Space`+`End` drew the span and
 `y` copied `charlie` — and the live probe found that `keyTyped` still typed into
 the child while `keyPressed` was consumed, so the mode now swallows both. Gate
 green, selftest 2032, render 131.
+
+**The two the owner found.** The viewer and the editor were born right after
+their origin and the view did not come back: `closeTab` wrote `w.active` but never
+told the `JTabbedPane`, and the pane is what shows — with three tabs the view
+stayed on the neighbour the removal chose. It now sets the pane's index. And the
+mode leaked the key that ends it: `y` yanks on the press, and the text of that
+same press arrives with the mode already off, so it was typed into the child
+(`keyTyped` remembers which character the mode took, for half a second). Both
+proven live: with three tabs, closing the fourth returned to tab 2 and to the
+editor's origin; the `y` left the child's screen untouched and `charlie` landed
+on the clipboard.
