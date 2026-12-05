@@ -1137,6 +1137,27 @@ public final class Term {
      * window reflows in a narrow one by the same code a live resize uses.
      */
     public byte[] snapshot() {
+        return picture(true, "\r\n", true).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /**
+     * The tab as **text to read** (`B95`): the history and the screen joined by
+     * {@code \n} — a file for a pager, not a picture for the parser. {@code
+     * colour} decides whether {@code SGR} and links ride along: {@code less -R}
+     * is a pager we picked, so the dump keeps the output as it was, while a pager
+     * the owner named gets plain text, where escapes are soup that breaks the
+     * search. No cursor addressing: the reader of this file is a human.
+     */
+    public byte[] dump(boolean colour) {
+        return picture(colour, "\n", false).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /**
+     * The one walk both readers share: every row of history and screen, trimmed
+     * of padding, clusters and links whole, pen changes emitted only when {@code
+     * colour}, and the cursor at its place only when asked.
+     */
+    private String picture(boolean colour, String sep, boolean withCursor) {
         StringBuilder out = new StringBuilder(1 << 12);
         // Under the alt screen the picture is the app's screen, with the primary
         // one above it in the history: what the tab was showing is what comes
@@ -1187,7 +1208,7 @@ public final class Term {
                     chrome = y < gch.length && gch[y];
                 }
                 if (chrome) continue;
-                if (!first && !prevWrapped) out.append("\r\n");
+                if (!first && !prevWrapped) out.append(sep);
                 first = false;
                 prevWrapped = wrapped;
                 int end = t.length;
@@ -1197,7 +1218,7 @@ public final class Term {
                 }
                 for (int x = 0; x < end; x++) {
                     if (t[x] == WIDE_CONT && cl[x] == null) continue; // the wide char took two
-                    if (l[x] != link) {
+                    if (colour && l[x] != link) {
                         if (link != 0) out.append("\u001b]8;;\u001b\\");
                         link = 0;
                         if (l[x] > 0 && l[x] <= links.size()) {
@@ -1213,7 +1234,8 @@ public final class Term {
                             link = l[x];
                         }
                     }
-                    if (f[x] != penFg || b[x] != penBg || a[x] != penA || u[x] != penU || uc[x] != penUc) {
+                    if (colour && (f[x] != penFg || b[x] != penBg || a[x] != penA
+                            || u[x] != penU || uc[x] != penUc)) {
                         out.append(sgr(f[x], b[x], a[x], u[x], uc[x]));
                         penFg = f[x]; penBg = b[x]; penA = a[x]; penU = u[x]; penUc = uc[x];
                     }
@@ -1221,12 +1243,14 @@ public final class Term {
                 }
             }
         }
-        if (link != 0) out.append("\u001b]8;;\u001b\\");
-        if (penFg != Color.DEFAULT || penBg != Color.DEFAULT || penA != 0 || penU != 0) out.append("\u001b[0m");
+        if (colour && link != 0) out.append("\u001b]8;;\u001b\\");
+        if (colour && (penFg != Color.DEFAULT || penBg != Color.DEFAULT || penA != 0 || penU != 0)) {
+            out.append("\u001b[0m");
+        }
         // the last rows are the ones in front — the app's when it owns the
         // screen — so the cursor goes where it was standing there
-        out.append("\u001b[").append(cy + 1).append(';').append(cx + 1).append('H');
-        return out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if (withCursor) out.append("\u001b[").append(cy + 1).append(';').append(cx + 1).append('H');
+        return out.toString();
     }
 
     /** A cell that draws nothing and carries nothing: the trailing padding. */
@@ -2197,6 +2221,53 @@ public final class Term {
     /** The first absolute line the buffer still holds. */
     public long absFirst() {
         return totalLines - hist.size();
+    }
+
+    /**
+     * The span of the **last** command's output (`B95`): from the `C` mark's
+     * line to the `D` that follows it — or, while the command still runs, to the
+     * last line the buffer holds. {@code null} when no `C` ever arrived (a shell
+     * without the integration, so there is nothing to name a range with) or when
+     * a mark outlived its line: a dead anchor would make the range a lie rather
+     * than half a truth.
+     */
+    public Selection.Span outputSpan() {
+        java.util.List<Marks.Mark> all = marks.all();
+        Marks.Mark c = null;
+        for (int i = all.size() - 1; i >= 0; i--) {
+            if (all.get(i).kind() == Marks.Kind.OUTPUT_START) { c = all.get(i); break; }
+        }
+        if (c == null) return null;
+        Long end = null;
+        for (Marks.Mark m : all) {
+            if (m.kind() == Marks.Kind.COMMAND_END && m.line() >= c.line()) { end = m.line(); break; }
+        }
+        long to = end != null ? end : totalLines + rows - 1;
+        // the shell often marks `D` on the very line where it then draws the next
+        // prompt (`A`): the prompt is not output, so the range stops before it
+        for (Marks.Mark m : all) {
+            if (m.kind() == Marks.Kind.PROMPT_START && m.line() > c.line()) {
+                to = Math.min(to, m.line() - 1);
+                break;
+            }
+        }
+        // and a trailing blank line is padding, not a paragraph of its own
+        while (to > c.line() && rowIsBlank(to)) to--;
+        if (c.line() < absFirst() || to < absFirst() || to < c.line()) return null;
+        return new Selection.Span(c.line(), 0, to, cols - 1, false);
+    }
+
+    /** Nothing written on that line, or a line the buffer no longer holds. */
+    private boolean rowIsBlank(long abs) {
+        int[] cps = rowCpAt(abs);
+        int off = rowOffsetAt(abs);
+        if (cps == null || off < 0) return true;
+        // `rowCpAt` answers the whole buffer; the row is the window the offset names
+        for (int i = off; i < off + cols && i < cps.length; i++) {
+            int v = cps[i];
+            if (v != 0 && v != ' ') return false;
+        }
+        return true;
     }
 
     /** Previous/next prompt start, as an absolute line (`B39`). */

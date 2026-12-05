@@ -1,6 +1,7 @@
 package checks;
 
 import term.Color;
+import term.Selection;
 import term.Term;
 
 /**
@@ -43,6 +44,8 @@ public final class TermChecks {
         aBlockSelectionKeepsItsColumns(c);
         theShellSaysWhereThePromptIs(c);
         aLongCommandNotifiesWhenItEnds(c);
+        theLastOutputIsASpan(c);
+        theDumpIsTextToRead(c);
         aWrittenLineDropsTheSelection(c);
         logicalLines(c);
         resizing(c);
@@ -540,6 +543,71 @@ public final class TermChecks {
      * no reply is what a client reads as "not supported", and letting a program
      * in the terminal read the clipboard is a leak.
      */
+    /**
+     * `B95`: the dump is the tab as *text to read* — the same walk as the
+     * snapshot, joined by `\n`, with no cursor addressing; `colour` decides
+     * whether `SGR` rides along, because the pager we picked (`less -R`) speaks
+     * it and a pager the owner named may not.
+     */
+    private static void theDumpIsTextToRead(Check c) {
+        Term t = new Term(20, 4);
+        Check.feed(t, "plain line\r\n");
+        Check.feed(t, "\u001b[31mred line\u001b[0m\r\n");
+        String plain = new String(t.dump(false), java.nio.charset.StandardCharsets.UTF_8);
+        c.is("the dump has no escapes in plain", !plain.contains("\u001b"));
+        c.is("and it carries both lines", plain.contains("plain line") && plain.contains("red line"));
+        c.is("joined by a newline, not a carriage return",
+                plain.contains("plain line\n") && !plain.contains("\r"));
+
+        String colour = new String(t.dump(true), java.nio.charset.StandardCharsets.UTF_8);
+        c.is("the coloured dump keeps the pen", colour.contains("\u001b[0;31;49m"));
+        c.is("and no cursor addressing either", !colour.matches("(?s).*\u001b\\[\\d+;\\d+H.*"));
+
+        String snap = new String(t.snapshot(), java.nio.charset.StandardCharsets.UTF_8);
+        c.is("the snapshot keeps its carriage returns and its CUP",
+                snap.contains("\r\n") && snap.matches("(?s).*\u001b\\[\\d+;\\d+H.*"));
+    }
+
+    /**
+     * `B95`: the last command's output has a name — the `C` mark's line to the
+     * `D` that follows it — so a chord can copy it without the hand. Reading is
+     * the same road the selection takes, and nothing is guessed: a shell that
+     * sends no marks gets no range, and a command still running ends at the last
+     * line the buffer holds.
+     */
+    private static void theLastOutputIsASpan(Check c) {
+        Term t = new Term(20, 6);
+        Check.feed(t, E + "]133;A" + E + "\\" + "$ " + E + "]133;B" + E + "\\");
+        Check.feed(t, "ls\r\n" + E + "]133;C" + E + "\\");
+        Check.feed(t, "file one\r\nfile two\r\n" + E + "]133;D;0" + E + "\\");
+        Check.feed(t, E + "]133;A" + E + "\\" + "$ ");
+        Selection.Span s1 = t.outputSpan();
+        c.is("a command's output has a span", s1 != null);
+        c.eq("and it reads as the output alone",
+                s1 == null ? "<none>" : Selection.text(t, s1), "file one\nfile two");
+
+        // the `D` lands on the line where the next prompt is then drawn: the
+        // prompt is not output, and a blank tail is padding
+        Check.feed(t, E + "]133;B" + E + "\\" + "true\r\n" + E + "]133;C" + E + "\\");
+        Check.feed(t, E + "]133;D;0" + E + "\\" + E + "]133;A" + E + "\\" + "$ ");
+        Selection.Span s2 = t.outputSpan();
+        c.eq("an output of nothing takes no line", s2 == null ? -1L : s2.first(), s2 == null ? -1L : s2.last());
+
+        // a command still running: the range ends at the last line alive
+        Term live = new Term(20, 6);
+        Check.feed(live, E + "]133;A" + E + "\\" + "$ " + E + "]133;B" + E + "\\");
+        Check.feed(live, "make\r\n" + E + "]133;C" + E + "\\");
+        Check.feed(live, "compiling\r\nstill going");
+        Selection.Span s3 = live.outputSpan();
+        c.eq("a running command ends where the buffer does",
+                s3 == null ? "<none>" : Selection.text(live, s3), "compiling\nstill going");
+
+        // no `C` ever arrived: nothing to name a range with
+        Term bare = new Term(20, 4);
+        Check.feed(bare, E + "]133;A" + E + "\\" + "$ ls\r\n");
+        c.is("a shell without the integration has no span", bare.outputSpan() == null);
+    }
+
     /**
      * `B93`: a command that ran long enough is news when it ends — `133;D` with a
      * clock behind it, the same pipeline as `OSC 9`, and a floor the owner sets.

@@ -423,10 +423,34 @@ Features implemented in the Java version of TorTTY.
   the span is one thing, and once the text under it changed a copy would carry
   half of one reading and half of another. Scrolling writes nothing, so reading
   the history during a flood keeps the selection.
+- The **config editor** (`Ctrl+Shift+F2`) opens in a tab right after the one it
+  was asked from and hands the view back when the editor exits (`B95`).
 - A copy that does not land **says so** (`B94`): the chord and its menu row every
   time, the unasked ones — the drag's PRIMARY, a program's `OSC 52`, a paste from
   a clipboard that cannot be read — one line the first time, because the fact
   does not change between two drags.
+- **Copy mode** (`Ctrl+Shift+[`, the chord toggles, `B95`): a cursor over the grid
+  **and the scrollback** that the child never sees. `hjkl`/arrows move it, `Home`
+  and `End` cross the row, `PgUp`/`PgDn` a screen, `Space` anchors where it stands
+  (again and the anchor is gone), `v` switches to whole lines, `y` copies both
+  clipboards and leaves, `q`/`Esc` leave. The span is the selection the mouse
+  would draw — one painting, one truth — the view follows the cursor at the edges
+  and the cursor blinks on the terminal's own timer. Every key belongs to the
+  mode while it lasts: the child sees none (the app's chords were served first,
+  so `Ctrl+Shift+F` still opens the search, and the bar taking the keyboard ends
+  the mode). Not wired: `n`/`N` do not walk the matches, which the Rust version
+  does — the bar's own Enter does.
+- **The last command's output on the clipboard** (`Ctrl+Shift+Y`, `B95`): the
+  range the `OSC 133` marks already name — `C` to `D`, or to the last line while
+  the command still runs, with the next prompt and the blank tail cut off — goes
+  to both clipboards. A shell that sends no marks gets a box saying so instead of
+  the whole screen copied and called output.
+- **Viewer tabs** (`Ctrl+Shift+O` the scrollback, `Ctrl+Shift+Alt+O` the last
+  command's output, `B95`): the tab is frozen into a temp file and opened in a
+  pager tab that sits **right after the tab it came from**, which comes back when
+  the pager ends. The temp dies with the tab; the dump carries colour only for the
+  pager we picked (`less -R`), never for one `$PAGER` named. Freezing is the strong
+  version of the view offset: nothing the child writes moves what is being read.
 - Paste with Ctrl+Shift+V (CLIPBOARD) or the middle button (PRIMARY), both
   respecting bracketed paste.
 - OSC 8 links: Ctrl underlines links and Ctrl+click opens `http/https/file/ftp/mailto`.
@@ -560,8 +584,12 @@ place a launch from a desktop icon can show anything.
   (measured: the socket's security warning, 10 s), which showed up as a slower
   grid under a `doomfire` run; settled, it is ~1%.
 - **Severity** decides the colours and the time: `ok` dark green for 3 s, `warn`
-  amber and `err` dark red for 10 s (python's ratios). Title plus an optional
-  detail line that wraps to three lines, so an error message fits.
+  amber and `err` dark red for 10 s (python's ratios), plus `info` — the palette's
+  blue for 3 s, the app saying what it just did, which is the receipt a mode or a
+  viewer raises (`B95`): it is not good news, because nothing was accomplished, so
+  the hue carries no judgement. Title plus an optional detail line that wraps to
+  three lines, so an error message fits; a notice with no detail is **one line
+  tall**, not one line and a blank one.
 - The box is python's: 14 px radius, a 1 px accent border, a 4 px accent bar,
   half the font height as padding, the title 2 px above the detail, centred and
   28 px off the bottom, over a `0 3px 10px` shadow, sliding up in 220 ms with a

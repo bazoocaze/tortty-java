@@ -9,7 +9,7 @@ package ui;
  * come up — now land on the screen, which is the only place a launch from an
  * icon can show anything.
  *
- * <p>Three shapes, one per severity. The colours are the terminal's own
+ * <p>Four shapes, one per severity. The colours are the terminal's own
  * ({@code B40}): the hue is the palette's red/green/yellow, the fill is the
  * theme background tinted with it and the inks are chosen for the fill — so
  * `OSC 4` and a light theme both reach the box, and the python tokens are only
@@ -41,6 +41,14 @@ public final class Toast {
     /** Severity decides how long the box stays and which palette colour names it. */
     public enum Sev {
         OK(0x1F4D2E, 0x4C9E67, 3000, "ok", 2),
+        /**
+         * Neither good nor bad: the app saying what it just did — a mode entered,
+         * a view opened (`B95`). Not a receipt, because nothing was accomplished,
+         * and not a warning either, so the hue is the palette's blue and the
+         * duration is the receipt's three seconds: it names a state, and the
+         * owner reads it once.
+         */
+        INFO(0x1C3A5A, 0x4E8FD0, 3000, "info", 4),
         WARN(0x5C4A12, 0xB3912E, 10000, "warn", 3),
         ERR(0x5C1F1F, 0xC05252, 10000, "error", 1);
 

@@ -86,6 +86,8 @@ public final class Gate {
         theDividerWearsTheChromesGrey();
         theProgressBarFollowsTheReport();
         theCopyThatCannotLandSaysSo();
+        theLastOutputGoesOutWhole();
+        copyModeTakesTheKeyboard();
         thePopupWearsTheTheme();
         theDialogsTakeTheChromesFont();
         theToolTipRunsAPointUnderTheChrome();
@@ -569,6 +571,104 @@ public final class Gate {
     }
 
     /**
+     * `B95`: the last command's output, taken by the marks the shell already
+     * sends. The rehearsal feeds a session the way a shell integration does it
+     * and asks the panel to copy — the same road the chord takes, with the
+     * writer replaced so the check can see the text.
+     */
+    private static void theLastOutputGoesOutWhole() {
+        Term t = new Term(20, 6);
+        feed(t, "$ ls\r\n");
+        feed(t, "\u001b]133;C\u0007file one\r\nfile two\r\n\u001b]133;D;0\u0007");
+        feed(t, "\u001b]133;A\u0007$ ");
+        TermPanel p = panel(t);
+        java.util.List<String> said = new java.util.ArrayList<>();
+        java.util.List<String> wrote = new java.util.ArrayList<>();
+        p.setOnNotice((title, detail) -> said.add(title + ": " + detail));
+        p.setClipWriter((primary, text) -> { wrote.add(text); return true; });
+        p.copyOutputNow();
+        eq("the output alone lands on the clipboard", wrote.isEmpty() ? "<none>" : wrote.get(0),
+                "file one\nfile two");
+        is("and both clipboards were written", wrote.size() == 2);
+        is("nothing was said about it", said.isEmpty());
+
+        // a shell that sends no marks: nothing to name, so it says so instead of
+        // copying the screen and calling it output
+        Term bare = new Term(20, 4);
+        feed(bare, "$ ls\r\n");
+        TermPanel q = panel(bare);
+        java.util.List<String> saidBare = new java.util.ArrayList<>();
+        java.util.List<String> wroteBare = new java.util.ArrayList<>();
+        q.setOnNotice((title, detail) -> saidBare.add(title + ": " + detail));
+        q.setClipWriter((primary, text) -> { wroteBare.add(text); return true; });
+        q.copyOutputNow();
+        is("no marks means nothing was copied", wroteBare.isEmpty());
+        is("and the box says why", saidBare.size() == 1
+                && saidBare.get(0).startsWith("Copy output: ") && saidBare.get(0).contains("OSC 133"));
+    }
+
+    /**
+     * `B95`: the mode owns the keyboard — the child sees nothing while it lasts —
+     * and the span it draws is the selection the painter already knows. A
+     * `KeyEvent` is delivered by calling the listener, so no queue is involved.
+     */
+    private static void copyModeTakesTheKeyboard() {
+        Term t = new Term(20, 4);
+        feed(t, "alpha\r\nbravo\r\ncharlie");
+        TermPanel p = panel(t);
+        p.copyModeToggle();
+        is("the mode is on", p.copyModeOn());
+
+        // the child hears nothing while the mode lasts — including the text of a
+        // key whose press the mode already took (the leak a live probe found)
+        long before = p.sentBytes();
+        p.keyPressed(key(p, java.awt.event.KeyEvent.VK_Z, 'z'));   // a key the mode has no use for
+        p.keyTyped(new java.awt.event.KeyEvent(p, java.awt.event.KeyEvent.KEY_TYPED,
+                System.currentTimeMillis(), 0, java.awt.event.KeyEvent.VK_UNDEFINED, 'z'));
+        eq("no byte reached the child: ", (int) (p.sentBytes() - before), 0);
+        p.keyPressed(key(p, java.awt.event.KeyEvent.VK_DOWN, '\0'));
+        p.keyPressed(key(p, java.awt.event.KeyEvent.VK_DOWN, '\0'));
+        eq("the cursor walked to the third line: ", p.copyCursorRowForCheck(), 2);
+        p.keyPressed(key(p, java.awt.event.KeyEvent.VK_RIGHT, '\0'));
+        eq("and one cell right: ", p.copyCursorColForCheck(), 1);
+
+        // nothing is drawn before the first Space: the cursor is the indicator
+        eq("nothing is marked yet: ", p.copyModeTextForCheck(), "");
+        p.keyPressed(key(p, java.awt.event.KeyEvent.VK_SPACE, ' '));
+        p.keyPressed(key(p, java.awt.event.KeyEvent.VK_END, '\0'));
+        eq("from the anchor to the end of the row: ", p.copyModeTextForCheck(), "harlie");
+
+        // a flow span that ends on an earlier row takes the columns with it
+        p.keyPressed(key(p, java.awt.event.KeyEvent.VK_UP, '\0'));
+        p.keyPressed(key(p, java.awt.event.KeyEvent.VK_HOME, '\0'));
+        eq("a flow span from the start of one line to a cell of the next: ",
+                p.copyModeTextForCheck(), "bravo\nch");   // column 1 is the last, inclusive
+
+        // `v`: whole lines, from the anchor's row to the cursor's
+        p.keyPressed(key(p, java.awt.event.KeyEvent.VK_V, 'v'));
+        eq("whole lines cover both rows: ", p.copyModeTextForCheck(), "bravo\ncharlie");
+
+        // `y` copies and leaves; the child saw no key at all
+        java.util.List<String> wrote = new java.util.ArrayList<>();
+        p.setClipWriter((primary, text) -> { wrote.add(text); return true; });
+        p.keyPressed(key(p, java.awt.event.KeyEvent.VK_Y, 'y'));
+        is("`y` put the span on both clipboards", wrote.size() == 2);
+        is("and the words are the span", wrote.size() == 2
+                && wrote.get(0).equals("bravo\ncharlie"));
+        is("and left the mode", !p.copyModeOn());
+
+        p.copyModeToggle();
+        p.keyPressed(key(p, java.awt.event.KeyEvent.VK_ESCAPE, '\u001b'));
+        is("Esc leaves too", !p.copyModeOn());
+    }
+
+    /** A key event aimed at the panel, delivered without an event queue. */
+    private static java.awt.event.KeyEvent key(javax.swing.JComponent c, int code, char ch) {
+        return new java.awt.event.KeyEvent(c, java.awt.event.KeyEvent.KEY_PRESSED,
+                System.currentTimeMillis(), 0, code, ch);
+    }
+
+    /**
      * `OSC 9;4`: the tab label wears a two-pixel bar of its own, filled by the
      * fraction the program reported, in the shade of its state — green while it
      * works, red on an error, yellow when it waits, and the indeterminate one as
@@ -978,6 +1078,13 @@ public final class Gate {
         checks++;
         if (got != want) fail(what + ": got #" + String.format("%06x", got)
                 + ", want #" + String.format("%06x", want));
+    }
+
+    private static void eq(String what, String got, String want) {
+        checks++;
+        if (!java.util.Objects.equals(got, want)) {
+            fail(what + ": got [" + got + "], want [" + want + "]");
+        }
     }
 
     private static void eq(String what, int[] a, int[] b) {

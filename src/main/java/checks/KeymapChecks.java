@@ -124,7 +124,7 @@ public final class KeymapChecks {
             }
             c.is("refused: " + line, got != null && !got.isEmpty());
         }
-        c.is("and nothing of it was bound", m.match("ctrl+shift+y") == null);
+        c.is("and nothing of it was bound", m.match("ctrl+alt+y") == null);
     }
 
     /** The table the app runs: defaults plus the file's lines, in order. */

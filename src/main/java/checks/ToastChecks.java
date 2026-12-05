@@ -204,6 +204,15 @@ public final class ToastChecks {
         c.is("warn and error are not the same box",
                 Toast.Sev.WARN.bg != Toast.Sev.ERR.bg && Toast.Sev.WARN.accent != Toast.Sev.ERR.accent);
         c.is("ok and warn are not the same box", Toast.Sev.OK.bg != Toast.Sev.WARN.bg);
+        // `B95`: the fourth shade is the app saying what it just did — the
+        // palette's blue, and as short as a receipt: a mode names a state and is
+        // read once, so it is neither good news nor bad news
+        c.eq("info takes the palette's blue", Toast.Sev.INFO.palIdx, 4);
+        c.eq("info stays as long as a receipt", Toast.Sev.INFO.millis, 3000L);
+        c.is("info is none of the other three boxes",
+                Toast.Sev.INFO.bg != Toast.Sev.OK.bg
+                        && Toast.Sev.INFO.bg != Toast.Sev.WARN.bg
+                        && Toast.Sev.INFO.bg != Toast.Sev.ERR.bg);
     }
 
     private static String f(double v) { return String.format(Locale.ROOT, "%.1f", v); }

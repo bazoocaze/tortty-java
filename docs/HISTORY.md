@@ -2515,3 +2515,29 @@ the highlight; the wheel on the alternate screen delivered `ESC[A`×3 and `ESC[B
 The failed copy cannot be produced on a working X11 (the toolkit takes the
 clipboard), so it is rehearsed through a writer seam instead: chord speaks twice,
 a copy that lands stays silent. Gate green, selftest 2002, render 114.
+
+## 2026-12-02 — the keyboard learns to select, and a tab that knows where it came from (`B95`)
+
+**Context.** The Rust version had five things this one did not: the last command's
+output without a drag, a frozen scrollback and a frozen output in a pager tab, a
+keyboard selection mode, and a config editor that opens beside the tab it came
+from instead of at the end of the bar.
+
+**Activities.** `Term.outputSpan` names the range the `133` marks already carry
+(`C`…`D`, the next prompt and the blank tail cut off); `Term.dump` walks the same
+rows as the snapshot but joins them with `\n` and drops the cursor addressing;
+`config.Pager` decides the pager and whether the dump keeps `SGR` (`$PAGER` unset
+→ `less -R` and colour, set → the owner's and plain). A `Tab` gained `temp` and
+`returnTo`, `newTab` takes an origin and is born right after it, `closeTab` deletes
+the temp and hands the view back. `ui/TermPanel` gained copy mode (cursor, anchor,
+`v`, `y`, `q`) drawing through the same selection the mouse draws, and
+`ui/Toast.Sev` gained `info`.
+
+**Result.** Live on Xvfb: `Ctrl+Shift+Y` put `file one\nfile two` on the clipboard;
+`Ctrl+Shift+O` opened `less -R /tmp/tortty-view-…-scrollback` as tab 2 with tab 1
+in front, and `q` closed it, deleted the file and returned to tab 1; the same for
+`Ctrl+Shift+Alt+O` and the output alone; `Ctrl+Shift+F2` opened vim beside the tab
+and `:q!` came back. Copy mode walked four rows, `Space`+`End` drew the span and
+`y` copied `charlie` — and the live probe found that `keyTyped` still typed into
+the child while `keyPressed` was consumed, so the mode now swallows both. Gate
+green, selftest 2032, render 131.

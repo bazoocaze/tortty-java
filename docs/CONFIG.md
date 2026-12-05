@@ -61,16 +61,26 @@ canonical one (`ctrl+alt+shift+super`).
 | `new_tab` / `close_tab` | tab |
 | `new_workspace` / `close_workspace` | workspace |
 | `prev_prompt` / `next_prompt` | walk the `OSC 133` marks, the prompt onto the first row |
-| `open_config` | the config file in `$EDITOR`, in a new tab |
+| `open_config` | the config file in `$EDITOR`, in a tab right after this one, which comes back when the editor ends |
 | `search` | the search bar over the scrollback |
+| `copy_output` | the last command's output (`OSC 133` marks) onto both clipboards |
+| `view_scrollback` | the whole scrollback, frozen, in a pager tab |
+| `view_output` | the last command's output alone, frozen, in a pager tab |
+| `copy_mode` | the keyboard selection mode of the grid (`hjkl`, `Space`, `v`, `y`, `q`) — the chord toggles |
 | `scroll_page_up` / `scroll_page_down` / `scroll_top` / `scroll_bottom` | the history |
 | `select_tab N` / `select_workspace N` | `N` is 1..10, where 10 is key `0` |
 | `ws_prev` / `ws_next` | walk the workspaces |
 | `ws_move_up` / `ws_move_down` | carry the workspace in front one card up or down, as dragging its card does |
 | `ws_rename` | rename the workspace in front — **no default chord**: map one if you want it |
 
+A viewer tab (scrollback or output) runs the pager from `$PAGER` when it is set,
+and `less -R` when it is not; the dump carries colour only for the pager **we**
+pick, because a pager we did not pick may not speak `SGR` and escapes in it are
+soup that breaks its search (the Rust version's rule, kept).
+
 The defaults are the same syntax, one line per chord: `Ctrl+Shift+C/V`, `T/W`,
-`N/Q`, `Up/Down`, `F`, `Shift+PgUp/PgDn/Home/End`, `Alt+1`…`0` (tab),
+`N/Q`, `Y` (copy the output), `O` (scrollback viewer), `Ctrl+Shift+Alt+O` (output
+viewer), `[` (copy mode), `Up/Down`, `F`, `Shift+PgUp/PgDn/Home/End`, `Alt+1`…`0` (tab),
 `Ctrl+Shift+1`…`9` and `Super+1`…`9` (workspace), `Super+N/Q`, `Super+Up/Down`
 and `Super+Shift+Up/Down`.
 One action has no chord at all: `ws_rename`. Renaming is the mouse's job —

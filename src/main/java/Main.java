@@ -10,6 +10,7 @@ import java.awt.Toolkit;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import config.Keymap;
+import term.Selection;
 import platform.Platform;
 import platform.Platforms;
 import ui.Attention;
@@ -96,6 +97,14 @@ public final class Main {
         long progressSeen;
         /** Set when the tab is gone for good, so a watcher does not close it twice. */
         boolean closed;
+        /**
+         * The file a viewer tab reads (`B95`): it dies with the tab — the pager may
+         * keep reading while the tab lives, and nothing owes a file to the temp
+         * directory after that.
+         */
+        java.nio.file.Path temp;
+        /** Where a viewer hands the view back when it ends (`B95`). */
+        Tab returnTo;
         /**
          * The child's chunks waiting for the event loop. One {@code Runnable}
          * drains them all, so a shell printing a screenful a millisecond cannot
@@ -1507,8 +1516,18 @@ public final class Main {
             newTab(w, cwd, first, snapshot, null);
         }
 
-        /** {@code cmd} runs instead of the shell — the config editor uses it. */
+        /**
+         * A tab that names the one it came from is born right after it and hands
+         * the view back when it ends (`B95`) — the config editor and a viewer both
+         * sit beside their origin, not at the end of the bar.
+         */
         private void newTab(Workspace w, String cwd, boolean first, byte[] snapshot, String cmd) {
+            newTab(w, cwd, first, snapshot, cmd, null);
+        }
+
+        /** {@code cmd} runs instead of the shell — the config editor uses it. */
+        private void newTab(Workspace w, String cwd, boolean first, byte[] snapshot, String cmd,
+                            Tab origin) {
             int cols = o.cols, rows = o.rows;
             Tab cur = w.activeTab();
             if (cur == null) cur = activeTab();
@@ -1565,9 +1584,16 @@ public final class Main {
             });
             tab.syncTimer.setRepeats(false);
 
-            w.tabs.add(tab);
-            w.active = w.tabs.size() - 1;
-            w.pane.addTab(tab.label(cfg.progressShow), panel);
+            int at = origin == null ? w.tabs.size() : w.tabs.indexOf(origin) + 1;
+            if (at <= 0 || at > w.tabs.size()) at = w.tabs.size(); // the origin went away
+            tab.returnTo = origin;
+            w.tabs.add(at, tab);
+            w.active = at;
+            if (at == w.tabs.size() - 1) {
+                w.pane.addTab(tab.label(cfg.progressShow), panel);
+            } else {
+                w.pane.insertTab(tab.label(cfg.progressShow), null, panel, null, at);
+            }
             w.pane.setSelectedComponent(panel);
 
             try {
@@ -1720,6 +1746,17 @@ public final class Main {
             int i = w.tabs.indexOf(t);
             if (i < 0) return;
             if (t.pty != null) t.pty.destroy();
+            // the viewer's temp dies with its tab (`B95`): the file exists exactly
+            // while a tab may still be reading it
+            if (t.temp != null) {
+                try {
+                    java.nio.file.Files.deleteIfExists(t.temp);
+                } catch (Exception e) {
+                    System.err.println("tortty-java: viewer temp: " + e.getMessage());
+                }
+                t.temp = null;
+            }
+            Tab back = t.returnTo;
             w.active = -1;
             w.tabs.remove(i);
             w.pane.remove(t.panel);
@@ -1727,6 +1764,8 @@ public final class Main {
                 dropEmptyWorkspace(w);
                 return;
             }
+            // a viewer hands the view back to where it came from (`B95`)
+            if (back != null && w.tabs.contains(back)) w.active = w.tabs.indexOf(back);
             syncSide();
             if (w != front()) {
                 updateTitles(w);
@@ -2152,6 +2191,17 @@ public final class Main {
                 case "next_prompt" -> promptJump(t, false);
                 case "open_config" -> openConfig();
                 case "search" -> { if (t != null) t.panel.openFindNow(); }
+                case "copy_output" -> { if (t != null) t.panel.copyOutputNow(); }
+                case "view_scrollback" -> viewScrollback();
+                case "view_output" -> viewOutput();
+                case "copy_mode" -> {
+                    if (t != null) {
+                        t.panel.copyModeToggle();
+                        // the mode takes the keyboard away from the child, and
+                        // this is how the owner knows the keys went elsewhere
+                        if (t.panel.copyModeOn()) notice("Copy mode", "", ui.Toast.Sev.INFO);
+                    }
+                }
                 case "scroll_page_up" -> { if (t != null) t.panel.scrollPage(1); }
                 case "scroll_page_down" -> { if (t != null) t.panel.scrollPage(-1); }
                 case "scroll_top" -> { if (t != null) t.panel.scrollTop(); }
@@ -2597,7 +2647,75 @@ public final class Main {
             }
             String cmd = config.Editor.command(cfgPath.toString());
             debug.Log.ln("config: " + cmd);
-            newTab(front(), cwdOf(activeTab()), false, null, cmd);
+            // right after the tab it came from, and the view comes back here when
+            // it ends (`B95`)
+            newTab(front(), cwdOf(activeTab()), false, null, cmd, activeTab());
+        }
+
+        /**
+         * `B95`: the viewer-tab primitive — bytes to a temp file, a tab of the
+         * pager on it, the origin back when it ends, the temp dying with the tab.
+         * What the pager is, and whether the dump may carry colour, is one
+         * decision made in `config.Pager`.
+         */
+        private void openInViewer(config.Pager.Choice pager, byte[] bytes, String title, String name) {
+            java.nio.file.Path path;
+            try {
+                path = java.nio.file.Files.createTempFile("tortty-view-", "-" + name);
+                java.nio.file.Files.write(path, bytes);
+            } catch (Exception e) {
+                notice("Viewer", "could not write the temp file: " + e.getMessage(), ui.Toast.Sev.ERR);
+                return;
+            }
+            Tab origin = activeTab();
+            int before = front().tabs.size();
+            newTab(front(), cwdOf(origin), false, null, pager.command(path), origin);
+            Tab born = before < front().tabs.size() ? front().activeTab() : null;
+            if (born == null) {
+                // no tab was born: the file must not leak either
+                try {
+                    java.nio.file.Files.deleteIfExists(path);
+                } catch (Exception ignored) {
+                }
+                return;
+            }
+            born.temp = path;
+            notice(title, "", ui.Toast.Sev.INFO);
+        }
+
+        /**
+         * `B95`: the scrollback of the tab in front — the whole history the cap
+         * holds, the visible screen included — frozen in a pager tab. The dump is
+         * the strong version of the view offset: nothing the child writes from now
+         * on moves or erases what is being read.
+         */
+        private void viewScrollback() {
+            Tab t = activeTab();
+            if (t == null) return;
+            config.Pager.Choice pager = config.Pager.of(System.getenv("PAGER"));
+            openInViewer(pager, t.term.dump(pager.colours()), "Scrollback viewer", "scrollback");
+        }
+
+        /**
+         * `B95`: the last command's output alone — the range the `OSC 133` marks
+         * already name (`Term.outputSpan`) — in a pager tab, so a long build's
+         * report can be read without the prompt around it. No marks, nothing to
+         * name: the box says so instead of freezing the whole screen.
+         */
+        private void viewOutput() {
+            Tab t = activeTab();
+            if (t == null) return;
+            Selection.Span span = t.term.outputSpan();
+            if (span == null) {
+                notice("Output viewer", "no command output to take: the shell sends no "
+                        + "`OSC 133` marks, or the output fell out of the history", ui.Toast.Sev.WARN);
+                return;
+            }
+            String text = Selection.text(t.term, span);
+            if (text.isEmpty()) return;
+            config.Pager.Choice pager = config.Pager.of(System.getenv("PAGER"));
+            openInViewer(pager, text.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    "Output viewer", "output");
         }
 
         // ------------------------------------------------- drop (`B33`)

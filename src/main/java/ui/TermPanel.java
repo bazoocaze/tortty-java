@@ -82,6 +82,19 @@ public final class TermPanel extends JPanel implements KeyListener {
     private int lastPaintedCursorX = -1;    private int lastPaintedCursorY = -1;
     private boolean lastPaintedCursorVisible = false;
     private boolean blinkOn = true;
+    /**
+     * `B95`: copy-mode — a cursor over the grid and the scrollback that the child
+     * never sees, its optional anchor, and the whole-lines shape. The mode owns
+     * the keyboard while it lasts; the app's chords were already served, so
+     * `Ctrl+Shift+F` still opens the search from inside it.
+     */
+    private boolean copyMode;
+    private long copyLine;
+    private int copyCol;
+    private boolean copyHasAnchor;
+    private long copyAnchorLine;
+    private int copyAnchorCol;
+    private boolean copyLines;
     private boolean damagePaintPending;
     private boolean fullPaintPending = true;
     /** Paintings the grid made, reported by the debug socket (`B90`). */
@@ -136,7 +149,12 @@ public final class TermPanel extends JPanel implements KeyListener {
             // only the key bookkeeping: a workspace switch moves the focus between
             // panels and must not forget that Super is still down. The
             // window-level listener in `Main` handles a real deactivation.
-            @Override public void focusLost(java.awt.event.FocusEvent e) { downKeys.clear(); }
+            @Override public void focusLost(java.awt.event.FocusEvent e) {
+                downKeys.clear();
+                // the mode rides the tab in front; another tab, the find bar or
+                // another window is out of its world (`B95`)
+                exitCopyMode();
+            }
         });
         addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) { requestFocusInWindow(); }
@@ -242,6 +260,11 @@ public final class TermPanel extends JPanel implements KeyListener {
         initFonts();
 
         blinkTimer = new javax.swing.Timer(530, e -> {
+            if (copyMode) {
+                blinkOn = !blinkOn;
+                requestFullRepaint();
+                return;
+            }
             if (!term.cursorBlink || !term.cursorVisible) {
                 if (!blinkOn) { blinkOn = true; repaintCursorRow(); }
                 return;
@@ -820,7 +843,8 @@ public final class TermPanel extends JPanel implements KeyListener {
 
         if (!imgs.isEmpty()) paintImages(g2, imgs, padding, cols, rows, cellW, cellH);
 
-        boolean cursorOn = term.cursorVisible && term.viewOff() == 0
+        // the mode's cursor takes the caret over while it lasts (`B95`)
+        boolean cursorOn = !copyMode && term.cursorVisible && term.viewOff() == 0
                 && (!term.cursorBlink || blinkOn);
         if (cursorOn) {
             int cx = term.cx, cy = term.cy;
@@ -853,6 +877,7 @@ public final class TermPanel extends JPanel implements KeyListener {
             }
         }
 
+        if (copyMode) paintCopyCaret(g2, cols, rows, cellW, cellH, padding, baselineOffset);
         paintScrollbar(g2);
         paintBell(g2);
 
@@ -1101,6 +1126,12 @@ public final class TermPanel extends JPanel implements KeyListener {
     }
 
     @Override public void keyTyped(KeyEvent e) {
+        // the mode owns the keyboard twice over: `keyPressed` consumes the press
+        // and this consumes the text it would otherwise type into the child (`B95`)
+        if (copyMode) {
+            e.consume();
+            return;
+        }
         char c = e.getKeyChar();
         if (c == KeyEvent.CHAR_UNDEFINED) return;
         // The key already left as a kitty `CSI ... u` with its text (flag 8/16).
@@ -1126,6 +1157,12 @@ public final class TermPanel extends JPanel implements KeyListener {
     @Override public void keyPressed(KeyEvent e) {
         if (LATENCY) System.err.printf("LAT key %d t=%d%n", e.getKeyCode(), System.nanoTime());
         ctrlHeld(e.isControlDown());
+        // the mode owns the keyboard: the child sees nothing while it lasts (the
+        // app's chords were served before the panel was asked)
+        if (copyMode && copyModeKey(e)) {
+            e.consume();
+            return;
+        }
         if (localKey(e.getKeyCode(), e.getModifiersEx())) {
             e.consume();
             return;
@@ -1168,6 +1205,29 @@ public final class TermPanel extends JPanel implements KeyListener {
      */
     public void copySelectionNow() {
         copySelection();
+    }
+
+    /**
+     * The last command's output on the clipboard (`B95`): the range the `OSC
+     * 133` marks already name, taken by the road the selection takes. No marks,
+     * nothing to name — the box says so instead of copying the screen and
+     * calling it output. An output that is genuinely empty copies nothing and
+     * stays quiet: `true` wrote no news.
+     */
+    public void copyOutputNow() {
+        Selection.Span span = term.outputSpan();
+        if (span == null) {
+            tell("Copy output", "no command output to take: the shell sends no "
+                    + "`OSC 133` marks, or the output fell out of the history");
+            return;
+        }
+        String text = Selection.text(term, span);
+        if (text.isEmpty()) return;
+        boolean landed = setClipboard(false, text);
+        setClipboard(true, text);
+        if (!landed) {
+            clipTell(Clip.ASKED, "Copy output", "the output did not reach the CLIPBOARD");
+        }
     }
 
     public void pasteClipboardNow() {
@@ -1832,6 +1892,193 @@ public final class TermPanel extends JPanel implements KeyListener {
         return Selection.text(term, selectionSpan());
     }
 
+    // ------------------------------------------------------ copy-mode (`B95`)
+
+    /** Whether the mode is on — the app asks before it toasts the state. */
+    public boolean copyModeOn() { return copyMode; }
+
+    /** Where the mode's cursor sits, as the row of the view (`B95` check seam). */
+    public int copyCursorRowForCheck() { return (int) (copyLine - term.absoluteLine(0)); }
+
+    /** The mode cursor's column (`B95` check seam). */
+    public int copyCursorColForCheck() { return copyCol; }
+
+    /** What the mode would draw, as text — empty until something is anchored. */
+    public String copyModeTextForCheck() {
+        Selection.Span s = copySpan();
+        return s == null ? "" : Selection.text(term, s);
+    }
+
+    /**
+     * The chord toggles: a second press leaves, as `q` does. Entering puts the
+     * cursor on the first cell of the view (not of the scrollback: what the owner
+     * is looking at is where they want to work), lets go of the mouse selection —
+     * the two do not mix — and clears the mode's own.
+     */
+    public void copyModeToggle() {
+        if (copyMode) {
+            exitCopyMode();
+            return;
+        }
+        copyMode = true;
+        copyLine = term.absoluteLine(0);
+        copyCol = 0;
+        copyHasAnchor = false;
+        copyLines = false;
+        clearSelection();
+        copySyncSelection();
+        requestFocusInWindow();
+    }
+
+    /** Leaves the mode, and lets go of the span it was drawing. */
+    public void exitCopyMode() {
+        if (!copyMode) return;
+        copyMode = false;
+        clearSelection();
+        requestFullRepaint();
+    }
+
+    /**
+     * What the mode draws — and `y` copies: nothing before the first `Space`
+     * (then the cursor alone is the indicator), the flow between anchor and
+     * cursor after it, and whole lines under `v`: a full-width block, the
+     * pager's `V`.
+     */
+    private Selection.Span copySpan() {
+        if (!copyMode) return null;
+        int cols = term.cols;
+        if (copyHasAnchor) {
+            if (copyLines) {
+                long lo = Math.min(copyAnchorLine, copyLine);
+                long hi = Math.max(copyAnchorLine, copyLine);
+                return Selection.span(lo, 0, hi, cols - 1, true);
+            }
+            return Selection.span(copyAnchorLine, copyAnchorCol, copyLine, copyCol, false);
+        }
+        if (copyLines) return Selection.span(copyLine, 0, copyLine, cols - 1, true);
+        return null;
+    }
+
+    /** Hands the mode's span to the painter: one rendering, one truth. */
+    private void copySyncSelection() {
+        Selection.Span s = copySpan();
+        if (s == null) {
+            selAX = -1;
+            selBX = -1;
+            selAbsAY = 0;
+            selAbsBY = 0;
+            selBlock = false;
+        } else {
+            selAbsAY = s.first();
+            selAX = s.fromCol();
+            selAbsBY = s.last();
+            selBX = s.toCol();
+            selBlock = s.block();
+        }
+        requestFullRepaint();
+    }
+
+    /**
+     * Moves the cursor, clamped to what the buffer holds and to the columns of
+     * the grid; the view follows at the edges, the way a pager does.
+     */
+    private void copyMove(int dl, int dc) {
+        if (!copyMode) return;
+        long first = term.absFirst();
+        long last = term.totalLines() + term.rows - 1;
+        copyLine = Math.max(first, Math.min(last, copyLine + dl));
+        copyCol = Math.max(0, Math.min(term.cols - 1, copyCol + dc));
+        int row = (int) (copyLine - term.absoluteLine(0));
+        if (row < 0) term.scrollView(-row);
+        else if (row >= term.rows) term.scrollView(term.rows - 1 - row);
+        copySyncSelection();
+    }
+
+    /** `y`: the mode's span onto both clipboards, then out — the copy leaves. */
+    private void copyYank() {
+        Selection.Span s = copySpan();
+        String text = s == null ? "" : Selection.text(term, s);
+        exitCopyMode();
+        if (text.isEmpty()) return;
+        boolean landed = setClipboard(false, text);
+        setClipboard(true, text);
+        if (!landed) {
+            clipTell(Clip.ASKED, "Copy", "the selection did not reach the CLIPBOARD");
+        }
+    }
+
+    /**
+     * The mode's keyboard, tmux's: arrows and `hjkl` move, `Home`/`End` cross the
+     * row, `PgUp`/`PgDn` a screen, `Space` anchors and releases, `v` toggles whole
+     * lines, `y` copies and leaves, `q`/`Esc` leave. Every other key is swallowed
+     * — a mode that leaks the odd key to the child is worse than no mode.
+     */
+    private boolean copyModeKey(KeyEvent e) {
+        switch (e.getKeyCode()) {
+            case KeyEvent.VK_LEFT -> copyMove(0, -1);
+            case KeyEvent.VK_RIGHT -> copyMove(0, 1);
+            case KeyEvent.VK_UP -> copyMove(-1, 0);
+            case KeyEvent.VK_DOWN -> copyMove(1, 0);
+            case KeyEvent.VK_HOME -> copyMove(0, -term.cols);
+            case KeyEvent.VK_END -> copyMove(0, term.cols);
+            case KeyEvent.VK_PAGE_UP -> copyMove(-(term.rows - 1), 0);
+            case KeyEvent.VK_PAGE_DOWN -> copyMove(term.rows - 1, 0);
+            case KeyEvent.VK_ESCAPE -> exitCopyMode();
+            case KeyEvent.VK_SPACE -> {
+                copyHasAnchor = !copyHasAnchor;
+                if (copyHasAnchor) {
+                    copyAnchorLine = copyLine;
+                    copyAnchorCol = copyCol;
+                }
+                copySyncSelection();
+            }
+            default -> {
+                switch (Character.toLowerCase(e.getKeyChar())) {
+                    case 'h' -> copyMove(0, -1);
+                    case 'l' -> copyMove(0, 1);
+                    case 'k' -> copyMove(-1, 0);
+                    case 'j' -> copyMove(1, 0);
+                    case 'v' -> {
+                        copyLines = !copyLines;
+                        copySyncSelection();
+                    }
+                    case 'y' -> copyYank();
+                    case 'q' -> exitCopyMode();
+                    default -> {
+                        // nothing: the mode owns the key, and the child sees none
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /** The mode's cursor: a block, as the terminal's own caret is drawn. */
+    private void paintCopyCaret(Graphics2D g2, int cols, int rows,
+                               int cellW, int cellH, int pad, int baseline) {
+        if (!blinkOn) return;   // one cursor widget, two owners: it blinks here too
+        int row = (int) (copyLine - term.absoluteLine(0));
+        if (row < 0 || row >= rows || copyCol < 0 || copyCol >= cols) return;
+        int i = row * cols + copyCol;
+        if (i < 0 || i >= term.cp.length) return;
+        int cx = copyCol;
+        if (term.cp[i] == Term.WIDE_CONT && cx > 0) {
+            i--;
+            cx--;
+        }
+        int wcells = Math.max(1, Math.min(cols - cx, WcWidth.width(term.cp[i])));
+        int xPx = pad + cx * cellW;
+        int yPx = pad + row * cellH;
+        g2.setColor(color(theme.cursor));
+        g2.fillRect(xPx, yPx, wcells * cellW, cellH);
+        String s = Term.cellString(term.cp, term.cluster, i);
+        if (!s.equals(" ")) {
+            g2.setColor(color(theme.bg));
+            g2.setFont(glyphFont(fontFor(term.attr[i]), term.cp[i], term.attr[i]));
+            g2.drawString(s, xPx, yPx + baseline);
+        }
+    }
+
     private void copySelection() {
         // the chord and the menu row are the same ask: both speak when they fail
         copyAsked();
@@ -1901,6 +2148,15 @@ public final class TermPanel extends JPanel implements KeyListener {
     }
 
     /**
+     * Tells the owner something the panel knows and the window does not (`B94`,
+     * `B95`): the box when there is one, a line otherwise.
+     */
+    private void tell(String title, String detail) {
+        if (onNotice != null) onNotice.accept(title, detail);
+        else System.err.println("tortty-java: " + title + ": " + detail);
+    }
+
+    /**
      * Tells the owner a copy did not land, in the voice the ask deserves: a
      * chord gets the box every time, the unasked kinds one log line the first
      * time. The `kind` is what keeps a drag and a program's `OSC 52` from
@@ -1910,8 +2166,7 @@ public final class TermPanel extends JPanel implements KeyListener {
         if (!clip.tell(kind)) return;
         String detail = what + " — " + Clip.GONE;
         if (kind == Clip.ASKED) {
-            if (onNotice != null) onNotice.accept(title, detail);
-            else System.err.println("tortty-java: " + title + ": " + detail);
+            tell(title, detail);
         } else {
             System.err.println("tortty-java: " + title + ": " + detail);
         }
@@ -2076,9 +2331,15 @@ public final class TermPanel extends JPanel implements KeyListener {
         }
     }
 
+    private long sentBytes;
+
     private void send(byte[] b) {
         if (LATENCY) System.err.printf("LAT send n=%d t=%d%n", b.length, System.nanoTime());
+        sentBytes += b.length;
         if (pty != null) pty.write(b);
     }
+
+    /** How much has gone to the child — the mode's silence is measured here. */
+    public long sentBytes() { return sentBytes; }
 
 }

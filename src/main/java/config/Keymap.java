@@ -45,6 +45,10 @@ public final class Keymap {
         "map ctrl+shift+up prev_prompt",
         "map ctrl+shift+down next_prompt",
         "map ctrl+shift+f search",
+        "map ctrl+shift+y copy_output",
+        "map ctrl+shift+o view_scrollback",
+        "map ctrl+shift+alt+o view_output",
+        "map ctrl+shift+[ copy_mode",
         "map ctrl+shift+f2 open_config",
         "map shift+pgup scroll_page_up",
         "map shift+pgdn scroll_page_down",
@@ -88,6 +92,7 @@ public final class Keymap {
     private static final List<String> ACTIONS = List.of(
             "copy", "paste", "new_tab", "close_tab", "new_workspace", "close_workspace",
             "prev_prompt", "next_prompt", "open_config", "search",
+            "copy_output", "view_scrollback", "view_output", "copy_mode",
             "scroll_page_up", "scroll_page_down", "scroll_top", "scroll_bottom",
             "ws_prev", "ws_next", "ws_move_up", "ws_move_down", "ws_rename",
             "select_tab N", "select_workspace N");

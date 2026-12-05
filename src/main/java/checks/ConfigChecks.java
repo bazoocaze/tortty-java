@@ -217,5 +217,17 @@ public final class ConfigChecks {
         c.eq("and an apostrophe survives",
                 config.Editor.command("kate", null, "/tmp/it's/tortty.conf"), "kate '/tmp/it'\\''s/tortty.conf'");
         c.eq("editor alone never quotes", config.Editor.editor("code --wait", null), "code --wait");
+
+        // `B95`: the pager and the colour of the dump are one decision — a pager
+        // we picked speaks `SGR` (`less -R`), one the owner named gets plain text
+        config.Pager.Choice mine = config.Pager.of(null);
+        c.eq("no PAGER, we pick less -R", mine.cmd(), "less -R");
+        c.is("and the dump keeps its colour", mine.colours());
+        c.eq("a PAGER the owner named is used as it is",
+                config.Pager.of("  more -d ").cmd(), "more -d");
+        c.is("and the dump goes plain", !config.Pager.of("more").colours());
+        c.is("a blank PAGER is no PAGER", config.Pager.of("   ").colours());
+        c.eq("the file name is quoted", mine.command(java.nio.file.Path.of("/tmp/a b/out")),
+                "less -R '/tmp/a b/out'");
     }
 }
