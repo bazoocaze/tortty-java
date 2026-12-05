@@ -623,7 +623,7 @@ public final class TermChecks {
         t.nowMs = 13_400;
         Check.feed(t, "ok\r\n" + E + "]133;D;0" + E + "\\");
         c.eq("a command of 12.4 s with a 10 s floor notifies", t.notifs, 1L);
-        c.eq("and the notice says the exit and the duration", t.notifText, "exit 0 \u00b7 12.4 s");
+        c.eq("and the notice says the exit and the duration", t.notifications.newestText(), "exit 0 \u00b7 12.4 s");
 
         // the clock is the `C`, not the `B`: what the prompt sat there, and what
         // the user spent typing into it, is not the command's time
@@ -666,14 +666,14 @@ public final class TermChecks {
         failed.nowMs = 187_000;
         Check.feed(failed, E + "]133;D;3" + E + "\\");
         c.eq("a failed command notifies too", failed.notifs, 1L);
-        c.eq("with its exit and its minutes", failed.notifText, "exit 3 \u00b7 3m 07s");
+        c.eq("with its exit and its minutes", failed.notifications.newestText(), "exit 3 \u00b7 3m 07s");
 
         Term skip = new Term(20, 4);
         skip.nowMs = 0;
         Check.feed(skip, E + "]133;C" + E + "\\");
         skip.nowMs = 11_000;
         Check.feed(skip, E + "]133;D" + E + "\\");
-        c.eq("a D without a status is exit 0", skip.notifText, "exit 0 \u00b7 11.0 s");
+        c.eq("a D without a status is exit 0", skip.notifications.newestText(), "exit 0 \u00b7 11.0 s");
 
         // the next command is a new wait, not the previous one's
         Term two = new Term(20, 4);
@@ -885,38 +885,55 @@ public final class TermChecks {
         c.is("nothing is on show at first", !t.hasProgress());
         Check.feed(t, E + "]9;4;1;37" + E + "\\");
         c.is("a normal report is on show", t.hasProgress());
-        c.eq("with the state it names", t.progressState, 1);
-        c.eq("and the fraction", t.progressPct, 37);
+        c.eq("with the state it names", t.progressState(), 1);
+        c.eq("and the fraction", t.progressPct(), 37);
         c.eq("and it is not a notification", t.notifs, 0L);
-        c.eq("the chrome is told once", t.progressSeq, 1L);
+        c.eq("the chrome is told once", t.progressSeq(), 1L);
 
         // the same numbers again is not news: no repaint for a 1 Hz repeater
         Check.feed(t, E + "]9;4;1;37" + E + "\\");
-        c.eq("a repeat does not ask for a repaint", t.progressSeq, 1L);
+        c.eq("a repeat does not ask for a repaint", t.progressSeq(), 1L);
         Check.feed(t, E + "]9;4;1;38" + E + "\\");
-        c.eq("a new fraction does", t.progressSeq, 2L);
+        c.eq("a new fraction does", t.progressSeq(), 2L);
 
         // the indeterminate state carries no measure
         Check.feed(t, E + "]9;4;3" + E + "\\");
-        c.eq("indeterminate is its own state", t.progressState, 3);
-        c.eq("and it has no fraction", t.progressPct, -1);
+        c.eq("indeterminate is its own state", t.progressState(), 3);
+        c.eq("and it has no fraction", t.progressPct(), -1);
+        // a final state is news (`B96`): the form carries no text, so the state's
+        // word is the text and the shade comes from the table
         Check.feed(t, E + "]9;4;2;50" + E + "\\");
-        c.eq("an error keeps its own state", t.progressState, 2);
+        c.eq("an error is not in flight, so the bar goes", t.progressState(), 0);
+        c.eq("and reaches the list as the error it is", t.notifications.newest().body(), "error");
+        c.eq("wearing the red of the table", t.notifications.newest().shade(), term.Notif.Shade.ERR);
+        c.eq("from the progress form", t.notifications.newest().source(), term.Notif.Source.PROGRESS);
         Check.feed(t, E + "]9;4;4;80" + E + "\\");
-        c.eq("so does waiting", t.progressState, 4);
+        c.eq("a wait is in flight and wears its own face", t.progressState(), 4);
+        c.eq("which is a warning, not an error", t.notifications.newest().shade(), term.Notif.Shade.WARN);
+        // and a repeater says it once: the same state and fraction is one fact
+        long repeats = t.notifs;
+        Check.feed(t, E + "]9;4;4;80" + E + "\\");
+        c.eq("a repeat of a final state is silent", t.notifs, repeats);
 
         // `0` clears it, and what is over 100 is a full bar
         Check.feed(t, E + "]9;4;1;150" + E + "\\");
-        c.eq("a fraction past the end is clamped", t.progressPct, 100);
+        c.eq("a fraction past the end is clamped", t.progressPct(), 100);
         Check.feed(t, E + "]9;4;0" + E + "\\");
         c.is("zero takes the bar away", !t.hasProgress());
-        c.eq("and the fraction with it", t.progressPct, -1);
+        c.eq("and the fraction with it", t.progressPct(), -1);
+
+        // a new prompt owns nothing: the record of the command that made it goes
+        Check.feed(t, E + "]9;4;1;20" + E + "\\");
+        c.is("a working record is on show again", t.hasProgress());
+        Check.feed(t, E + "]133;A" + E + "\\");
+        c.is("a new prompt dismisses the record (`B96`)", !t.hasProgress());
+        c.eq("and the table is empty", t.status.size(), 0);
 
         // junk is this form and nothing else: swallowed, never toasted
-        long seq = t.progressSeq, notifs = t.notifs;
+        long seq = t.progressSeq(), notifs = t.notifs;
         for (String junk : new String[] {"9;4;x", "9;4;1;2;3", "9;4;", "9;4;7", "9;4;-1"}) {
             Check.feed(t, E + "]" + junk + E + "\\");
-            c.eq("junk leaves the bar alone: " + junk, t.progressSeq, seq);
+            c.eq("junk leaves the bar alone: " + junk, t.progressSeq(), seq);
             c.eq("and raises no notification: " + junk, t.notifs, notifs);
         }
 

@@ -44,26 +44,46 @@ public final class MenuChecks {
         c.is("the rows are the same ones the keymap can reach",
                 Chrome.CARD_MENU.contains("Move up") && Chrome.CARD_MENU.contains("Move down"));
 
-        // the bell's asking (`B86`): the window's focus and the tab in front
+        // the bell's asking (`B86`, `B96`): the window's focus and the tab in front
         // decide, and a mode that does nothing gets nothing
-        c.eq("a visual bell in front and in focus only flashes",
-                ui.Attention.ask(true, true, ui.Attention.VISUAL), ui.Attention.Ask.NOTHING);
-        c.eq("a visual bell in a background tab is a badge",
-                ui.Attention.ask(true, false, ui.Attention.VISUAL), ui.Attention.Ask.BADGE);
-        c.eq("a visual bell with the window out of focus is too",
-                ui.Attention.ask(false, true, ui.Attention.VISUAL), ui.Attention.Ask.BADGE);
-        c.eq("an audible bell in a background tab beeps",
-                ui.Attention.ask(true, false, ui.Attention.AUDIBLE), ui.Attention.Ask.BEEP);
-        c.eq("but the tab in front is already heard by its own panel, so it asks nothing",
-                ui.Attention.ask(true, true, ui.Attention.AUDIBLE), ui.Attention.Ask.NOTHING);
-        c.eq("and that holds with the window out of focus: a beep is heard anyway",
-                ui.Attention.ask(false, true, ui.Attention.AUDIBLE), ui.Attention.Ask.NOTHING);
-        c.eq("with no bell configured nothing asks",
-                ui.Attention.ask(false, false, ui.Attention.NONE), ui.Attention.Ask.NOTHING);
+        c.is("a visual bell puts an entry in the list, which is what makes it markable",
+                ui.Attention.notifies(ui.Attention.VISUAL));
+        c.is("an audible one only beeps, so it is not an entry",
+                !ui.Attention.notifies(ui.Attention.AUDIBLE));
+        c.is("and no bell at all is neither", !ui.Attention.notifies(ui.Attention.NONE));
+        c.is("an audible bell beeps for the tab in front too: a sound is not a call",
+                ui.Attention.beeps(ui.Attention.AUDIBLE));
+        c.is("a visual bell never beeps", !ui.Attention.beeps(ui.Attention.VISUAL));
+        c.is("and no bell at all is silent", !ui.Attention.beeps(ui.Attention.NONE));
         c.is("a notification in front and in focus is its toast, not a badge",
-                !ui.Attention.badgesNotification(true, true));
-        c.is("and anywhere else it is a badge", ui.Attention.badgesNotification(false, true)
-                && ui.Attention.badgesNotification(true, false));
+                !ui.Attention.marks(true, true));
+        c.is("and anywhere else it is a badge", ui.Attention.marks(false, true)
+                && ui.Attention.marks(true, false));
+        c.is("the echo is only where the user is looking, tab and window both",
+                ui.Attention.echoes(true, true) && !ui.Attention.echoes(false, true)
+                        && !ui.Attention.echoes(true, false) && !ui.Attention.echoes(false, false));
+        // the card is the workspace's signal, so it asks about the workspace
+        c.is("a card stays quiet while the workspace in front is being watched",
+                !ui.Attention.card(true, true, true));
+        c.is("a parked workspace's card asks", ui.Attention.card(false, true, true));
+        c.is("and so does the one in front when the window lost the focus",
+                ui.Attention.card(true, false, true));
+        c.is("nothing pending is nothing to ask for the whole column",
+                !ui.Attention.card(false, false, false) && !ui.Attention.card(true, true, false));
+
+        // one drawing, two lifetimes: the demand waits, the echo goes
+        c.eq("a demand waits for a visit",
+                ui.Attention.mark(true, 0, 1000), ui.Attention.MARK_UNTIL_VISIT);
+        c.eq("a seen mark echoes", ui.Attention.mark(false, 1800, 1000), ui.Attention.MARK_FADING);
+        c.eq("and goes when the echo is over",
+                ui.Attention.mark(false, 1000, 1000), ui.Attention.MARK_NONE);
+        c.eq("the demand outlives the echo",
+                ui.Attention.mark(true, 1000, 5000), ui.Attention.MARK_UNTIL_VISIT);
+
+        c.is("looking is the one question both answers turn on",
+                ui.Attention.looked(true, true)
+                        && ui.Attention.marks(true, true) == !ui.Attention.looked(true, true)
+                        && ui.Attention.marks(true, false) == !ui.Attention.looked(true, false));
 
         // "Rename…" asks; these act. The ellipsis is the only signal the reader
         // gets before the click, so it must not be spent on a row that closes

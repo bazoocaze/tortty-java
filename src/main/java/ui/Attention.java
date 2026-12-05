@@ -1,67 +1,102 @@
 package ui;
 
 /**
- * Where a bell can be noticed (`B86`).
+ * What an arrival becomes (`B96`): the app's half of the notification model.
  *
- * The Rust version asks the window manager for attention: a visual bell and
- * every notification raise the urgency hint. Java has no portable way to ask
- * (the hint is an X11 property of our own window and the JDK does not give out
- * the window id), so the decision was to keep the asking **inside our own
- * window**: a bell that rings where nobody is looking wears the same badge a
- * notification leaves on a tab, and an audible bell still beeps wherever the tab
- * lives.
+ * <p>Progress is state and never asks; a notification is a **call**, and the call
+ * has two lifetimes decided by one question — is the user looking at this tab?
+ * If they are, the call is an echo (the toast, the label's mark fading): it says
+ * what just happened and goes away. If they are not, it is a demand: the tab keeps a
+ * dot, and the workspace's card gains one when the tab is not on screen (the
+ * asking we can do inside our own window — the Rust version asks the window
+ * manager instead, which the JDK cannot do; `B86`).
  *
- * The rule is one pure function so it can be checked without a window: it only
- * needs to know whether the window has focus, whether the tab is in front, and
- * what `bell` is set to.
+ * <p>The rule is one pure function per question so it can be checked without a
+ * window.
  */
 public final class Attention {
 
-    private Attention() {}
+    private Attention() {
+    }
 
-    /** Bell modes, as `config` reads them: no bell, a flash, a beep. */
+    /** Bell modes, as `config` reads them: no bell, a mark, a beep. */
     public static final int NONE = 0;
     public static final int VISUAL = 1;
     public static final int AUDIBLE = 2;
 
-    /** What a bell should do, once nobody is certain to see or hear it. */
-    public enum Ask {
-        /** The grid is in front and the window has focus: the flash is enough. */
-        NOTHING,
-        /** The badge on the tab, and so the card's dot: the asking we have. */
-        BADGE,
-        /** A beep, which is the window's and works wherever the tab lives. */
-        BEEP
+    /**
+     * Is the arrival being looked at? The one question the whole rule turns on: the
+     * tab is in front **and** the window has the focus. A tab in front of a window
+     * behind another application is not being looked at, whatever the tab strip
+     * says.
+     */
+    public static boolean looked(boolean front, boolean windowActive) {
+        return front && windowActive;
     }
 
     /**
-     * What a bell in {@code tab} should do, given the window and the front tab.
-     *
-     * Who already did something is part of the rule: the panel hears the bell of
-     * the tab **in front** — `checkNotifications()` runs only for that one — so an
-     * audible bell is already heard there whatever the focus, and asking again
-     * would make it ring twice. Only a tab that is not in front needs the window
-     * to speak for it.
-     *
-     * @param windowActive whether the window has the focus
-     * @param front        whether this is the tab in front of the front workspace
-     * @param bellMode     {@link #NONE}, {@link #VISUAL} or {@link #AUDIBLE}
+     * Does the arrival leave the dot? Only when nobody is looking — a dot on what
+     * the user is watching would ask for what they already have, and would be a lie
+     * to tell the workspace's card.
      */
-    public static Ask ask(boolean windowActive, boolean front, int bellMode) {
-        if (bellMode == VISUAL) {
-            // the flash is the panel's, and nobody sees a flash they are not
-            // looking at
-            return windowActive && front ? Ask.NOTHING : Ask.BADGE;
-        }
-        if (bellMode == AUDIBLE) return front ? Ask.NOTHING : Ask.BEEP;
-        return Ask.NOTHING;
+    public static boolean marks(boolean front, boolean windowActive) {
+        return !looked(front, windowActive);
     }
 
     /**
-     * Whether a notification should raise a badge: the same rule, without the
-     * bell's modes — a notification is always asking to be looked at.
+     * Does the arrival echo where the user is looking — the toast, and the label's
+     * mark fading? An echo is the telling: it also settles the entry, so nothing is
+     * left asking afterwards.
      */
-    public static boolean badgesNotification(boolean windowActive, boolean front) {
-        return !windowActive || !front;
+    public static boolean echoes(boolean front, boolean windowActive) {
+        return looked(front, windowActive);
+    }
+
+    /**
+     * Does the **workspace's card** ask? The card is the workspace's own signal, so
+     * it turns on the workspace, not on the tab: it speaks when there is something
+     * pending and the user is not looking at that workspace — either because it is
+     * not the one in front, or because the window has lost the desktop's focus.
+     * A card that lit for a tab of the workspace the user is sitting in would be
+     * asking for what the tab's own mark already says.
+     */
+    public static boolean card(boolean workspaceInFront, boolean windowActive, boolean pending) {
+        return pending && !(workspaceInFront && windowActive);
+    }
+
+    /** The mark is not drawn. */
+    public static final int MARK_NONE = 0;
+    /** The mark waits for a visit: the arrival happened where nobody was looking. */
+    public static final int MARK_UNTIL_VISIT = 1;
+    /** The mark echoes: it was seen, and it goes away by itself. */
+    public static final int MARK_FADING = 2;
+
+    /**
+     * Which mark a tab wears now. One drawing, two lifetimes — the arrival's and the
+     * visit's: a demand stays until it is looked at, and an echo fades. This is
+     * Rust's `Mark` (`app.rs:94`), kept here so the rule is checked without a frame.
+     */
+    public static int mark(boolean badge, long echoUntil, long now) {
+        if (badge) return MARK_UNTIL_VISIT;
+        return now < echoUntil ? MARK_FADING : MARK_NONE;
+    }
+
+    /**
+     * Does the bell only make a sound? Then it makes one **wherever the tab is**:
+     * a sound is not a call, so presence has nothing to say about it (Rust's own
+     * rule — `pump(Bell::Audible, watching)` gives `beeps == 1`, no mark and no
+     * entry), and a bell that rings while the tab is watched still rings.
+     */
+    public static boolean beeps(int bellMode) {
+        return bellMode == AUDIBLE;
+    }
+
+    /**
+     * Does the bell put an entry in the list at all? A `visual` bell does — that is
+     * what makes it markable; an `audible` one only beeps, and `none` does neither
+     * (`B96`: the bell is a source like any other, or it is nothing).
+     */
+    public static boolean notifies(int bellMode) {
+        return bellMode == VISUAL;
     }
 }

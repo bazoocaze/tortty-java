@@ -10,6 +10,7 @@ import java.awt.Toolkit;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import config.Keymap;
+import term.Notif;
 import term.Selection;
 import platform.Platform;
 import platform.Platforms;
@@ -50,6 +51,12 @@ public final class Main {
 
     /** What the process table calls us; the platform writes it. */
     private static final String PROCESS_NAME = "tortty-java";
+    /**
+     * How long a tab's mark echoes before it goes (`B96`): Rust's `FLASH_DUR`, the
+     * lifetime of a mark that was seen. It is not state — nothing reads it back
+     * except the drawing.
+     */
+    private static final int ECHO_MS = 800;
 
     /** The system this run is on, chosen once: everything else names a capability. */
     private static final Platform plat = Platforms.current();
@@ -86,13 +93,22 @@ public final class Main {
         javax.swing.Timer syncTimer;
         /** Notifications already seen: what is newer is a badge. */
         long ackedNotifs;
+        /** Arrivals already raised: the edge the notice and the dot come from (`B96`). */
+        long notifSeen;
         /**
-         * Bells already seen (`B86`). A bell is the grid's to show — a flash or a
-         * beep — and where neither can be seen it raises a badge instead, so the
-         * asking stays inside our own window.
+         * Bells already seen (`B86`). The bell is the app's to show — a beep for
+         * `audible`, a mark for `visual` — and where it cannot be seen it raises a
+         * badge instead, so the asking stays inside our own window.
          */
         long bellSeen;
+        /** The demand: the mark waits for a visit. */
         boolean badge;
+        /**
+         * The echo: the mark was seen and fades by itself (Rust's `Mark::Fading`,
+         * `FLASH_DUR` 800 ms). One drawing, two lifetimes — the arrival's and the
+         * visit's.
+         */
+        long echoUntil;
         /** The progress report the chrome has already drawn (`OSC 9;4`). */
         long progressSeen;
         /** Set when the tab is gone for good, so a watcher does not close it twice. */
@@ -150,8 +166,13 @@ public final class Main {
          * the suffix: `42%` cut in half is not a progress report.
          */
         String label(int show) {
-            return Progress.label(shorten(term.windowTitle(), 24), badge, show,
-                    term.progressState, term.progressPct, 24);
+            return Progress.label(shorten(term.windowTitle(), 24), mark() != Attention.MARK_NONE,
+                    show, term.progressState(), term.progressPct(), 24);
+        }
+
+        /** The mark this tab wears now: none, a demand, or an echo. */
+        int mark() {
+            return Attention.mark(badge, echoUntil, System.currentTimeMillis());
         }
 
         /**
@@ -195,17 +216,15 @@ public final class Main {
             return t == null ? "" : t.term.windowTitle();
         }
 
-        /**
-         * The workspace asks to be looked at: a parked tab with a pending
-         * notification, or any tab wearing the badge — a bell that rang where
-         * nobody was looking raises the same one (`B86`).
-         */
-        boolean alert() {
+        /** Is anything here waiting for a visit? */
+        boolean pending() {
             for (Tab t : tabs) {
                 if (t.badge || t.term.notifs != t.ackedNotifs) return true;
             }
             return false;
         }
+
+
 
         /** Renamed workspace, or the title of the tab selected in it. */
         String label() {
@@ -229,6 +248,8 @@ public final class Main {
          * four: the scrollbar's thumb is eight and this is dragged the same way,
          * so four was half a target (`B88`). */
         private static final int DIVIDER_W = 6;
+        /** One timer for every echo: each one restarts it, which is what it means. */
+        private javax.swing.Timer echoTimer;
 
         private int sideW = 150;
         private boolean sideShown;
@@ -496,6 +517,9 @@ public final class Main {
                     // attention while we were away is answered (`B86`)
                     Tab f = activeTab();
                     if (f != null && f.badge) ack(f);
+                    // the card asks about the window's focus (`Attention.card`), so
+                    // the answer just changed for every workspace
+                    syncSide();
                 }
 
                 @Override public void windowLostFocus(java.awt.event.WindowEvent e) {
@@ -504,6 +528,8 @@ public final class Main {
                     // key event to us, and the Ctrl-held underline would stay painted
                     // until the next press (`B87`)
                     for (Workspace w : workspaces) for (Tab t : w.tabs) t.panel.forgetModifiers();
+                    // losing the focus makes every pending card speak
+                    syncSide();
                 }
             });
             if (o.debugSocket != null) startDebugServer();
@@ -720,6 +746,18 @@ public final class Main {
         }
 
         // ---------------------------------------------------------- workspaces
+
+        /**
+         * Does this workspace's card ask to be looked at? The card is the
+         * **workspace's** signal, so the question is about the workspace: something
+         * is pending and either this is not the one in front, or the window has
+         * lost the desktop's focus — the asking we do in place of the window
+         * manager's (`B86`). A card that lit for a tab of the workspace the user is
+         * sitting in would be asking for what the tab's own mark already says.
+         */
+        private boolean alertOf(Workspace w) {
+            return Attention.card(w == front(), frame != null && frame.isActive(), w.pending());
+        }
 
         private Workspace front() {
             return ws >= 0 && ws < workspaces.size() ? workspaces.get(ws) : null;
@@ -951,8 +989,10 @@ public final class Main {
             // the card of the workspace in front comes into sight: entering by
             // keyboard must not leave it out of the column (Rust `B42`)
             revealCard(ws);
-            // entering a workspace acknowledges every badge of its tabs (M-K)
-            for (Tab t : w.tabs) ack(t);
+            // entering a workspace answers the tab that comes into sight, and only
+            // that one: a tab behind keeps its mark until somebody visits **it**
+            // (Rust `visit_active`, `app.rs:4618`) — the mark is about looking
+            ack(w.activeTab());
             syncSide();
             syncFrameTitle();
             final Tab t = w.activeTab();
@@ -1309,7 +1349,17 @@ public final class Main {
                         .append(w.tabs.size() == 1 ? " tab" : " tabs");
                 Tab t = w.activeTab();
                 if (t != null) sb.append(": ").append(escape(t.term.windowTitle()));
-                if (w.alert()) sb.append("<br>asks for attention");
+                if (alertOf(w)) sb.append("<br>asks for attention");
+                // the text waits in the list (`B96`), and the card is where the
+                // words are within reach of the pointer: the tab that is waiting,
+                // which is usually not the one in front (that one, if it is being
+                // looked at, was already told)
+                for (Tab q : w.tabs) {
+                    if (!q.badge && q.term.notifs == q.ackedNotifs) continue;
+                    Notif n = q.term.notifications.newest();
+                    if (n != null) sb.append("<br>").append(escape(n.label()));
+                    break;
+                }
                 sb.append("<br><i>Ctrl+Shift+").append(i + 1)
                         .append(" select \u00b7 double click rename \u00b7 middle click close</i>");
                 return sb.toString();
@@ -1368,7 +1418,7 @@ public final class Main {
 
                     // the right side: an alert dot, or the tab count when >1
                     int right = 10;
-                    if (w.alert()) right += 14;
+                    if (alertOf(w)) right += 14;
                     else if (w.tabs.size() > 1) right += fmTiny.stringWidth("00t") + 6;
 
                     g.setFont(sel ? bold : base);
@@ -1376,7 +1426,7 @@ public final class Main {
                     String label = w.label();
                     if (cfg.progressShow == Progress.TITLE && w.activeTab() != null) {
                         Tab at = w.activeTab();
-                        label += Progress.suffix(at.term.progressState, at.term.progressPct);
+                        label += Progress.suffix(at.term.progressState(), at.term.progressPct());
                     }
                     if (label.isEmpty()) label = "\u2014";
                     int avail = getWidth() - labelX - 17 - right;
@@ -1402,7 +1452,7 @@ public final class Main {
                             }
                         }
                     }
-                    if (w.alert()) {
+                    if (alertOf(w)) {
                         g.setColor(new Color(theme.palette[3]));
                         g.fillOval(getWidth() - 18, y + (row - 8) / 2, 8, 8);
                     } else if (w.tabs.size() > 1) {
@@ -1561,7 +1611,6 @@ public final class Main {
             // `--no-vsync` is the benchmark's mode: no 16 ms pacing (`L4`)
             panel.setVsync(!o.noVsync);
             panel.setPadding(cfg.windowPaddingWidth);
-            panel.setBellMode(cfg.bell);
             panel.setCopyOnSelect(cfg.copyOnSelect);
             panel.setLigatures(cfg.ligatures != 0);
             panel.initFonts();
@@ -1659,13 +1708,76 @@ public final class Main {
         }
 
         private void ack(Tab t) {
+            // a workspace being born has no active tab yet, and ack of nothing is
+            // nothing: the callers' `if (t != null)` guards are not everywhere
+            if (t == null) return;
             t.ackedNotifs = t.term.notifs;
-            t.bellSeen = t.term.bellSeq;
+            // the bell's edge is the feed's, not the visit's: advancing it here
+            // swallowed a BEL that arrived in the very chunk being raised
             if (t.badge) {
                 t.badge = false;
-                Workspace w = workspaceOf(t);
-                if (w != null) updateTitles(w);
+                echo(t);
             }
+        }
+
+        /**
+         * The mark echoes: it was seen, and it goes by itself. Rust's `Mark::Fading`
+         * — one drawing for both lifetimes, so a demand that is finally looked at
+         * and a notification that arrives while being watched look the same.
+         */
+        private void echo(Tab t) {
+            t.echoUntil = System.currentTimeMillis() + ECHO_MS;
+            Workspace w = workspaceOf(t);
+            if (w != null) updateTitles(w);
+            syncSide();
+            wakeWhenEchoEnds();
+        }
+
+        /**
+         * The timer wakes at the **soonest** deadline, not at the last echo's: two
+         * marks made half a second apart end half a second apart, and a timer
+         * restarted by the later one would keep the earlier alive for longer than
+         * its 800 ms.
+         */
+        private void wakeWhenEchoEnds() {
+            long now = System.currentTimeMillis(), soonest = Long.MAX_VALUE;
+            for (Workspace w : workspaces) {
+                for (Tab t : w.tabs) {
+                    if (t.echoUntil > now) soonest = Math.min(soonest, t.echoUntil);
+                }
+            }
+            if (soonest == Long.MAX_VALUE) return;
+            if (echoTimer == null) {
+                echoTimer = new javax.swing.Timer(ECHO_MS, e -> expireMarks());
+                echoTimer.setRepeats(false);
+            }
+            echoTimer.setInitialDelay((int) Math.max(1, soonest - now));
+            echoTimer.restart();
+        }
+
+        /** The echoes that are over lose their mark, which is not state. */
+        private void expireMarks() {
+            for (Workspace w : workspaces) updateTitles(w);
+            syncSide();
+            wakeWhenEchoEnds();
+        }
+
+        /** What the box of an arrival is called: the source says it in words. */
+        private static String noticeTitle(Notif n) {
+            return switch (n.source()) {
+                case OSC133 -> "Command finished";
+                case PROGRESS -> "Progress";
+                default -> "Notification";
+            };
+        }
+
+        /** The toast's severity is the entry's shade, one vocabulary to another. */
+        private static Toast.Sev shadeOf(Notif.Shade shade) {
+            return switch (shade) {
+                case INFO -> Toast.Sev.INFO;
+                case WARN -> Toast.Sev.WARN;
+                case ERR -> Toast.Sev.ERR;
+            };
         }
 
         /**
@@ -1678,8 +1790,8 @@ public final class Main {
             if (i < 0 || i >= tabs.size()) return null;
             Term term = tabs.get(i).term;
             if (!term.hasProgress()) return null;
-            float frac = term.progressPct < 0 ? 1f : term.progressPct / 100f;
-            return switch (term.progressState) {
+            float frac = term.progressPct() < 0 ? 1f : term.progressPct() / 100f;
+            return switch (term.progressState()) {
                 case 2 -> new Chrome.Bar(theme.palette[1], 1f, frac);
                 case 4 -> new Chrome.Bar(theme.palette[3], 1f, frac);
                 case 3 -> new Chrome.Bar(theme.palette[6], 0.35f, 1f);
@@ -1720,7 +1832,7 @@ public final class Main {
             String base = t == null ? "" : t.term.windowTitle();
             if (t != null && cfg.progressShow == Progress.TITLE) {
                 // a one-tab window has no other label to read (`B93`)
-                base += Progress.suffix(t.term.progressState, t.term.progressPct);
+                base += Progress.suffix(t.term.progressState(), t.term.progressPct());
             }
             String title = util.WindowTitle.of(base);
             if (!title.equals(frame.getTitle())) frame.setTitle(title);
@@ -1947,7 +2059,9 @@ public final class Main {
                 synchronized (t.inbox) {
                     for (byte[] chunk; (chunk = t.inbox.pollFirst()) != null; ) {
                         t.inboxBytes -= chunk.length;
-                        feedGuarded(t, chunk, true);
+                        // the exit feed may run from the shutdown hook: the ui half
+                        // of `feedGuarded` is only safe on the dispatch thread
+                        feedGuarded(t, chunk, javax.swing.SwingUtilities.isEventDispatchThread());
                     }
                     t.inboxBytes = 0;
                     t.directFeed = true;          // the reader feeds from here on
@@ -2045,51 +2159,64 @@ public final class Main {
                 // the clipboard is the window's, not the tab's: a background
                 // tab may put text on it while another one is in front
                 t.panel.checkClipboard();
-                if (activeTab() == t) {
+                final boolean front = activeTab() == t;
+                final boolean watched = frame.isActive();
+                if (front) {
                     // a tab in front of an active window is being looked at, whatever
                     // raised a badge on it: the `windowGainedFocus` event may not
                     // come at all, so the state heals here as well (`B86`)
-                    if (t.badge && frame.isActive()) ack(t);
+                    if (t.badge && watched) ack(t);
                     syncFrameTitle();
-                    // a background tab keeps a badge instead of a toast, as in
-                    // the Rust version; the front one raises the window notice
-                    String notif = t.panel.checkNotifications();
-                    if (notif != null) {
-                        // `ui` is a boolean in this method: the package name is shadowed
-                        notice("Notification", notif, Toast.Sev.OK, Toast.NOTIF_MS);
-                        // a toast nobody is in front of to see: the tab keeps a
-                        // badge until the window comes back (`B86`)
-                        if (Attention.badgesNotification(frame.isActive(), true)) markBadge(t);
-                    }
-                } else if (!t.badge && term.notifs != t.ackedNotifs) {
-                    t.badge = true;
-                    Workspace w = workspaceOf(t);
-                    if (w != null) updateTitles(w);
-                    syncSide();
                 }
-                // a bell that rings where nobody is looking — a tab not in front,
-                // or a window out of focus — gets the asking we can do inside our
-                // own window (`B86`): a badge for the visual bell, and a beep for
-                // the audible one, which the panel only makes for the tab in front.
+                // the one question the rule turns on: is anybody looking at this
+                // tab? In front of a window with the focus, yes
+                final boolean looking = Attention.echoes(front, watched);
+                // what this chunk said, read **before** the bell writes its own
+                // entry: otherwise a BEL would be the newest and would hide the
+                // words that came with it in the same chunk
+                boolean spoke = term.notifSeq != t.notifSeen;
+                Notif arrived = spoke ? term.notifications.newest() : null;
+                // the bell is a source like any other (`B96`): `visual` puts an
+                // entry in the list — which is what makes it markable — and its
+                // echo where the user looks is the flash; `audible` only beeps,
+                // which every presence hears (a sound is not a call)
+                boolean rang = false;
                 if (term.bellSeq != t.bellSeen) {
                     t.bellSeen = term.bellSeq;
-                    Attention.Ask ask = Attention.ask(frame.isActive(), activeTab() == t, cfg.bell);
-                    if (ask == Attention.Ask.BADGE && !t.badge) {
-                        t.badge = true;
-                        Workspace w = workspaceOf(t);
-                        if (w != null) updateTitles(w);
-                        syncSide();
-                    } else if (ask == Attention.Ask.BEEP) {
-                        // the panel hears only the tab in front, so a background
-                        // tab's beep is the window's to make
+                    rang = Attention.notifies(cfg.bell);
+                    if (rang) term.pushBell();
+                    if (Attention.beeps(cfg.bell)) {
                         java.awt.Toolkit.getDefaultToolkit().beep();
+                    }
+                }
+                // one arrival, one rule: where the user is decides what it becomes.
+                // Looked at, it echoes as the toast (the owner's choice — the Rust
+                // version keeps the words in the list only) and the echo **settles**
+                // it, so the card does not go on asking for what was just said;
+                // anywhere else it is a demand, and the tab keeps the dot until it
+                // is visited (`B86`).
+                if (spoke || rang) {
+                    t.notifSeen = term.notifSeq;
+                    if (looking) {
+                        if (arrived != null && arrived.source() != Notif.Source.BELL) {
+                            // `ui` is a boolean in this method: the package is shadowed
+                            notice(noticeTitle(arrived), arrived.label(), shadeOf(arrived.shade()),
+                                    Toast.NOTIF_MS);
+                        }
+                        // seen: the mark echoes and goes (Rust's `raise` with the
+                        // user watching), which is the whole manifestation of a
+                        // `bell visual` in front
+                        t.ackedNotifs = t.term.notifs;
+                        echo(t);
+                    } else {
+                        markBadge(t);
                     }
                 }
                 // a progress report is chrome, not the grid: the tab label and
                 // the card the workspace wears have to be redrawn, and only when
                 // the numbers actually moved
-                if (term.progressSeq != t.progressSeen) {
-                    t.progressSeen = term.progressSeq;
+                if (term.progressSeq() != t.progressSeen) {
+                    t.progressSeen = term.progressSeq();
                     Workspace owner = workspaceOf(t);
                     if (owner != null) {
                         owner.pane.repaint();
@@ -2315,15 +2442,47 @@ public final class Main {
                     // what the title is made of when the shell writes no `OSC 7`
                     m.put("shell_cwd", term.shellCwd);
                     m.put("alt", term.alt);
-                    // what the program last said about itself (`OSC 9;4`), or
-                    // nothing: the chrome draws a bar while this is not null
+                    // what the program last said about itself (`OSC 9;4`, and
+                    // `7501` when it lands), or nothing: the chrome draws a bar
+                    // while this is not null
                     m.put("progress", term.hasProgress()
-                            ? new int[] {term.progressState, term.progressPct} : null);
+                            ? new int[] {term.progressState(), term.progressPct()} : null);
+                    // the notification model (`B96`): the bounded list, newest
+                    // first, and the record table the progress follows
+                    java.util.List<Object> news = new java.util.ArrayList<>();
+                    for (Notif n : term.notifications.entries()) {
+                        java.util.Map<String, Object> e = new java.util.LinkedHashMap<>();
+                        e.put("source", n.source().name());
+                        e.put("id", n.id());
+                        e.put("shade", n.shade().name());
+                        e.put("title", n.title());
+                        e.put("body", n.body());
+                        e.put("label", n.label());
+                        news.add(e);
+                    }
+                    m.put("notifications", news);
+                    java.util.List<Object> records = new java.util.ArrayList<>();
+                    for (term.Status.Record r : term.status.records()) {
+                        java.util.Map<String, Object> e = new java.util.LinkedHashMap<>();
+                        e.put("id", r.id());
+                        e.put("state", r.state().stateName());
+                        e.put("in_flight", r.state().inFlight());
+                        e.put("notifies", r.state().notifies());
+                        e.put("progress", r.progress() < 0 ? null : r.progress());
+                        e.put("kind", r.kind() == null ? null : r.kind().kindName());
+                        e.put("app", r.app());
+                        e.put("title", r.title());
+                        e.put("msg", r.msg());
+                        records.add(e);
+                    }
+                    term.Status.Record bar = term.status.bar();
+                    m.put("status", records);
+                    m.put("status_bar", bar == null ? null : bar.id());
                     m.put("history", term.historySize());
                     m.put("view", term.viewOff());
                     m.put("bells", term.bells);
                     m.put("notifs", term.notifs);
-                    m.put("notif", term.notifText);
+                    m.put("notif", term.notifications.newestText());
                     m.put("sync", term.sync);
                     m.put("vsync", t == null || t.panel.vsync());
                     m.put("kbd_flags", term.kbdFlags);
@@ -2388,7 +2547,7 @@ public final class Main {
                         Workspace x = workspaces.get(i);
                         names.add(x.name);
                         wsTitles.add(x.title());
-                        wsBadges.add(x.alert());
+                        wsBadges.add(alertOf(x));
                         wsTabs.add(x.tabs.size());
                         wsLabels.add(x.label());
                     }
@@ -2920,7 +3079,6 @@ public final class Main {
             t.term.defaultCursorBlink = c.cursorBlink;
             t.term.cursorShape = c.cursorShape;
             t.term.cursorBlink = c.cursorBlink;
-            t.panel.setBellMode(c.bell);
             t.panel.setCopyOnSelect(c.copyOnSelect);
             t.panel.setLigatures(c.ligatures != 0);
             Theme liveTheme = c.theme();

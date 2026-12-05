@@ -74,7 +74,24 @@ public final class Term {
 
     // attention: BEL and OSC 9/777 notifications
     public long bells, bellSeq;
-    public long notifs, notifSeq;
+    /**
+     * How many notifications ever arrived (`B96`): a monotonic count, never
+     * rewound, so a reader can tell "one more" without comparing texts.
+     */
+    public long notifs;
+    /** Bumped on every arrival: the edge the app raises a notice on. */
+    public long notifSeq;
+    /**
+     * The notifications themselves, newest first (`B96`) — bounded, and keyed by
+     * {@code (source, id)} so a program updating one thing occupies one entry.
+     * The text waits here; the mark on the tab only says "come back".
+     */
+    public final Notifs notifications = new Notifs();
+    /**
+     * What the program says it is doing (`B96`): the record table the progress
+     * display follows, and where the `OSC 7501` parser will write (`B97`).
+     */
+    public final Status status = new Status();
     /**
      * The clock the `133;D` rule reads (`B93`), set by the app before each feed:
      * the core does not ask the system for the time, so a test can say when the
@@ -109,16 +126,25 @@ public final class Term {
     /** `OSC 133` prompt marks: where each prompt and command starts (`B39`). */
     public final Marks marks = new Marks();
     /**
-     * Progress the program reports about itself (`OSC 9;4`, the mintty/ConEmu
-     * form): the state and, when the state has one, the fraction. `0` clears it,
-     * so {@code progressState} is 0 when there is nothing to draw.
+     * The progress the chrome draws, in `OSC 9;4`'s vocabulary: `1` working, `2`
+     * error, `3` working with no measure, `4` paused, `0` nothing to draw. It is
+     * **derived** from {@link #status} — one record, one truth, so the `9;4` form
+     * and a `7501` report cannot draw two different bars.
      */
-    public int progressState;
+    public int progressState() {
+        return Status.code(status.bar());
+    }
+
     /** `0..100`, or -1 for a state that has no measure. */
-    public int progressPct = -1;
-    /** Bumped whenever the progress above changes, so the chrome can repaint. */
-    public long progressSeq;
-    public String notifText = "";
+    public int progressPct() {
+        Status.Record r = status.bar();
+        return r == null ? -1 : r.progress();
+    }
+
+    /** Bumped whenever the table moves, so the chrome can repaint (`B96`). */
+    public long progressSeq() {
+        return status.seq();
+    }
 
     /**
      * {@code OSC 52}: the child asks for the system clipboard. The model records
@@ -433,6 +459,8 @@ public final class Term {
         penFg = DEFAULT; penBg = DEFAULT; penAttr = 0; penUl = 0; penUlColor = DEFAULT; insert = false;
         cmdStartMs = -1;
         clearWritten();
+        // `RIS`: the records of whatever was running are gone, lock and all (`B96`)
+        status.clear();
         charsetG0 = Charset.ASCII; charsetG1 = Charset.ASCII; useG1 = false;
         decckm = false; lnm = false; alt = false; keypadApp = false;
         origin = false; autowrap = true;
@@ -2087,23 +2115,21 @@ public final class Term {
             }
         } else if (s.startsWith("9;")) {
             String arg = s.substring(2);
-            // 9;4;state[;progress] is the progress form, not a notification: a
-            // program that repeats it every second would otherwise pin the toast
-            // and the badge forever, and `4;3` is a state, not a sentence
+            // 9;4;state[;progress] is the progress form: it feeds the record table
+            // and only speaks when it *reaches* a final state, because a program
+            // that repeats it every second must not pin a notice forever (`B96`)
             if (arg.startsWith("4;")) {
                 oscProgress(arg.substring(2));
             } else {
-                notify(arg);
+                notify(Notif.Source.OSC9, null, null, arg);
             }
         } else if (s.startsWith("133;") || s.equals("133")) {
             oscPrompt(s.length() > 4 ? s.substring(4) : "");
         } else if (s.startsWith("777;")) {
             String[] p = s.split(";", 4);
             if (p.length >= 2 && "notify".equals(p[1])) {
-                String title = p.length > 2 ? p[2] : "";
-                String body = p.length > 3 ? p[3] : "";
-                String text = title.isEmpty() ? body : (body.isEmpty() ? title : title + ": " + body);
-                notify(text);
+                notify(Notif.Source.OSC777, null, p.length > 2 ? p[2] : "",
+                        p.length > 3 ? p[3] : "");
             }
         }
         state = GROUND;
@@ -2130,23 +2156,20 @@ public final class Term {
         }
         int state = num[0];
         int pct = p.length > 1 ? Math.min(100, num[1]) : -1;
-        if (state == 0) {
-            setProgress(0, -1);
-        } else if (state < 5) {
-            setProgress(state, pct);
-        }
-    }
-
-    private void setProgress(int state, int pct) {
-        if (state == progressState && pct == progressPct) return;
-        progressState = state;
-        progressPct = pct;
-        progressSeq++;
+        Status.Outcome outcome = status.fromProgress(state, pct);
+        // a final state is news, exactly like the same state reported by the rich
+        // protocol: the form carries no text, so the state's word is the text, and
+        // a repeater changes nothing and says nothing (`B96`)
+        if (outcome != Status.Outcome.APPLIED) return;
+        Status.Record root = status.root();
+        if (root == null || !root.state().notifies()) return;
+        notify(new Notif(Notif.Source.PROGRESS, null, null,
+                root.state().stateName(), Notif.Shade.of(root.state())));
     }
 
     /** `true` when a report is on show: the tab label and the card draw a bar. */
     public boolean hasProgress() {
-        return progressState != 0;
+        return status.bar() != null;
     }
 
     /**
@@ -2184,6 +2207,11 @@ public final class Term {
             cmdStartMs = nowMs;
         } else if (k == Marks.Kind.COMMAND_END) {
             commandDone(status);
+        } else if (k == Marks.Kind.PROMPT_START) {
+            // the command that produced every record is gone, so the records go
+            // with it; what survives is the notification list, which is where
+            // "the user has not seen it" lives (`B96`)
+            this.status.dismiss();
         }
         marks.push(new Marks.Mark(totalLines + cy, k, status), absFirst());
     }
@@ -2205,7 +2233,9 @@ public final class Term {
         long elapsed = start < 0 ? 0 : nowMs - start;
         if (elapsed < 0) elapsed = 0;
         if (shellNotifySecs <= 0 || elapsed < shellNotifySecs * 1000L) return;
-        raise("exit " + exit + " \u00b7 " + durText(elapsed));
+        notify(new Notif(Notif.Source.OSC133, null, null,
+                "exit " + exit + " \u00b7 " + durText(elapsed),
+                exit == 0 ? Notif.Shade.INFO : Notif.Shade.ERR));
     }
 
     /**
@@ -2403,27 +2433,31 @@ public final class Term {
     /** Longest clipboard payload a child may send: big enough for a page of text. */
     private static final int MAX_CLIP = 1 << 20;
 
-    private void notify(String text) {
-        raise(utf8(text));
+    /**
+     * The single sink (`B96`): every source arrives here, as an entry in the
+     * bounded list — so the count, the text, the shade and the identity that
+     * makes a repeat silent are decided in one place, and the fields are cleaned
+     * where the child cannot get past them. What the app makes of the arrival (a
+     * mark, a toast, a beep) is the app's business.
+     */
+    public void notify(Notif notif) {
+        if (!notifications.push(notif)) return;
+        notifs++;
+        notifSeq++;
+    }
+
+    /** One message from one source: the shape `OSC 9` and `OSC 777` share. */
+    private void notify(Notif.Source source, String id, String title, String body) {
+        notify(new Notif(source, id, title, body, Notif.Shade.INFO));
     }
 
     /**
-     * The notification itself, already decoded: one place for every source, so
-     * the tab's count and text move together whatever asked for it (`B93`).
-     * The text is what the child said — control characters would end up in a
-     * toast and in the tab label, so they go.
+     * The BEL as a source of its own (`B96`): it says nothing, so it is an entry
+     * with no text — the label is the source's name. A `visual` bell calls this;
+     * an `audible` one only beeps, and `none` does neither.
      */
-    private void raise(String decoded) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < decoded.length() && sb.length() < 256; i++) {
-            char c = decoded.charAt(i);
-            if (c >= 0x20 && c != 0x7f) sb.append(c);
-        }
-        String clean = sb.toString().trim();
-        if (clean.isEmpty()) return;
-        notifText = clean;
-        notifs++;
-        notifSeq++;
+    public void pushBell() {
+        notify(new Notif(Notif.Source.BELL, null, null, null, Notif.Shade.INFO));
     }
 
     /** URI of the OSC 8 link at a cell, or null. */

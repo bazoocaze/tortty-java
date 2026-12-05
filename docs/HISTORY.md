@@ -2552,3 +2552,75 @@ same press arrives with the mode already off, so it was typed into the child
 proven live: with three tabs, closing the fourth returned to tab 2 and to the
 editor's origin; the `y` left the child's screen untouched and `charlie` landed
 on the clipboard.
+
+## 2026-12-02 — notificações e progresso: um estado, dois destinos (`B96`)
+
+**Contexto.** O Rust formalizou isto no `842e7df`: progresso é estado (mostra
+igual em qualquer lugar, some no fim, nunca pede) e notificação é chamado (a vida
+depende de onde o usuário está); a Java tinha um `notifText` e um contador, e um
+progresso plano ao lado.
+
+**Actividades.** `term/Notif` (fonte, id, título, corpo, tom), `term/Notifs` (lista
+de 8, indexada por `(source, id)`, campos limpos) e `term/Status` (a tabela: `State`
+com os dois bits `inFlight`/`notifies`, `Kind`, `Record`, `put` como único escritor,
+`bar()` = o mais novo ainda em curso, `dismiss()` no `133;A`, `clear()` no `RIS`,
+`code()` = o vocabulário do desenho). `Term.notify(Notif)` passou a ser o **sink
+único** — `OSC 9`, `777`, `133;D`, `9;4` e o BEL entram todos por lá, e o
+`notifText` morreu. O progresso deixou de ser campo: `progressState()`/`progressPct()`
+saem do `Status.bar()`, o mesmo desenho para o `9;4` e para o `7501` quando ele
+chegar. `ui/Attention` ficou com a regra: olhado → eco (toast, flash), não olhado →
+ponto até visitar. O toast de notificação **fica** como eco do raise (escolha do
+dono; o Rust tirou-o e deixa as palavras na lista), com o título vindo da fonte e o
+tom da tabela.
+
+**Uma mentira apanhada ao vivo.** O eco dizia as palavras mas não liquidava a
+entrada: um aviso na aba da frente, com o toast à vista, deixava o card do
+workspace a pedir atenção — o oposto do modelo. A regra passou a ser uma só: quem
+está a olhar é `front && windowActive`, e olhar é **eco e liquidação**; não olhar é
+ponto. Com duas workspaces: o aviso na aba da frente deu `badges=[false]`; a mesma
+aba com a outra workspace à frente deu `[true,false]`, e voltar a ela apagou o
+ponto.
+
+**Três defeitos que a revisão do sino apanhou.** (1) O `ack()` adiantava
+`bellSeen`, e como a cura do badge corre antes do ramo do sino, um BEL que
+chegasse *no mesmo chunk* ficava marcado como visto: sem flash, sem entrada, sem
+apito. O `bellSeen` é da borda do feed, não da visita. (2) Um BEL e um `OSC 9` no
+mesmo chunk perdiam as palavras: o `pushBell()` punha o BEL à frente da lista e o
+guarda `source != BELL` saltava o toast. O que o chunk disse passou a ser lido
+**antes** de o sino escrever, e o raise acontece se qualquer um dos dois chegou.
+(3) O `audible` tinha um caminho morto: o apito da aba da frente vivia no
+`TermPanel.checkBell()`, que já não tinha chamador — só um `grep` o encontrou. O
+Rust apita em qualquer presença (`beeps == 1` a olhar), e agora a Java também: uma
+regra sem o `front`.
+
+**O eco era um flash, e o Rust nao tem flash** (realinhamento pedido pelo dono). A
+grelha piscava 160 ms com um contorno vermelho que o Rust nunca desenhou: o eco do
+Rust e a **marca da etiqueta** (`Mark::Fading`, 800 ms) - um desenho, dois tempos,
+o da chegada e o da visita. O flash saiu por inteiro (`flash()`, `flashUntil`, o
+`attentionTimer`, o `paintBell`) e a marca passou a ter os dois tempos: quem chega
+com o utilizador a olhar ve a marca a esmaecer; quem chega onde ninguem olha fica
+marcado ate a visita, e a visita tambem faz esmaecer. E o **card passou a perguntar
+pela workspace**, nao pelas abas: so fala quando algo esta pendente e a workspace
+nao e a da frente, ou a janela perdeu o foco do desktop (`Attention.card`). Uma aba
+de tras da workspace em que estas marca a etiqueta e deixa o card em paz.
+
+**A revisão do eco apanhou três coisas.** O card era decidido ao vivo dentro do
+`paintComponent`, mas nenhum dos dois handlers de foco mandava repintar a coluna:
+a regra do "janela sem foco avisa sempre" só aparecia num repaint alheio, e ao
+voltar o foco um card aceso ficava aceso. Entrar numa workspace fazia `ack` em
+**todas** as abas dela, o que contradizia a regra: uma aba de trás perdia o ponto
+sem ninguém a ter olhado — agora só a aba que entra à vista é respondida, como o
+`visit_active` do Rust. E a sonda ao vivo apanhou um `NullPointerException` no
+arranque, posto pela própria correcção: uma workspace a nascer ainda não tem aba
+activa, e `ack(null)` rebentava. Também ficou um timer por eco em vez de um por
+lote (uma marca antiga vivia até ao prazo do último eco) e o tooltip do card passou
+a mostrar as palavras da aba que espera, não as da aba da frente.
+
+**Resultado.** Ao vivo, numa janela com duas abas: a aba de trás acumulou a lista
+(`OSC133:ERR:exit 3 · 1.4 s`, `BELL:INFO:BEL`, `OSC9:INFO:hello there`,
+`PROGRESS:ERR:error`) e o alerta do workspace; a da frente ecoou no toast
+(`Progress`/error). O `9;4;1;40` desenhou a barra e **não** notificou; o `9;4;2;80`
+notificou com o tom do erro e não deixou barra (não está em curso); o BEL `visual`
+passou a ser uma entrada da lista. Gate verde: selftest 2114, render 132. O `7501`
+e o `99` ficaram em backlog (`B97`, `B98`) — a tabela e a lista que eles escrevem já
+existem.

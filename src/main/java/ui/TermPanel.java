@@ -29,7 +29,6 @@ public final class TermPanel extends JPanel implements KeyListener {
     private final float dpi;
     private Theme theme;
     private int padding;
-    private int bellMode;
     private boolean copyOnSelect = true;
 
     /**
@@ -125,9 +124,8 @@ public final class TermPanel extends JPanel implements KeyListener {
         java.awt.image.BufferedImage[] canvas;
     }
 
-    private long lastBellSeq, lastNotifSeq, lastClipSeq;
-    private long flashUntil;
-    private javax.swing.Timer blinkTimer, attentionTimer, animTimer;
+    private long lastClipSeq;
+    private javax.swing.Timer blinkTimer, animTimer;
 
     public TermPanel(Term term, String familyName, float fontSizePt, float dpi, Theme theme) {
         this.term = term;
@@ -277,9 +275,6 @@ public final class TermPanel extends JPanel implements KeyListener {
         blinkTimer.setRepeats(true);
         blinkTimer.start();
 
-        attentionTimer = new javax.swing.Timer(200, e -> tickAttention());
-        attentionTimer.setRepeats(true);
-        attentionTimer.start();
     }
 
     /** The plain grid face, in pixels: the toast is drawn with it (`B38`). */
@@ -436,7 +431,6 @@ public final class TermPanel extends JPanel implements KeyListener {
         requestFullRepaint();
     }
 
-    public void setBellMode(int mode) { this.bellMode = mode; }
 
     /** Installs the grid's context-menu hook (`B85`); {@code null} turns it off. */
     public void setPopup(java.util.function.Consumer<java.awt.event.MouseEvent> hook) { popup = hook; }
@@ -507,27 +501,6 @@ public final class TermPanel extends JPanel implements KeyListener {
         requestFullRepaint();
     }
 
-    /**
-     * Called after feeding a chunk: handles BEL here (it belongs to the tab) and
-     * answers the `OSC 9`/`777` text, which the window turns into a toast (`B38`)
-     * — one notice for the window, not one per tab.
-     */
-    public String checkNotifications() {
-        if (term.bellSeq != lastBellSeq) {
-            lastBellSeq = term.bellSeq;
-            if (bellMode == 2) {
-                Toolkit.getDefaultToolkit().beep();
-            } else if (bellMode == 1) {
-                flashUntil = System.currentTimeMillis() + 160;
-                requestFullRepaint();
-            }
-        }
-        if (term.notifSeq != lastNotifSeq) {
-            lastNotifSeq = term.notifSeq;
-            return term.notifText;
-        }
-        return null;
-    }
 
     /**
      * {@code OSC 52} (`Term.oscClipboard`): the child put text on the system
@@ -541,22 +514,6 @@ public final class TermPanel extends JPanel implements KeyListener {
             // the program asked, the owner did not: one line the first time
             clipTell(Clip.OSC52, "OSC 52", "the program put text on the clipboard");
         }
-    }
-
-    private void tickAttention() {
-        long now = System.currentTimeMillis();
-        if (flashUntil != 0 && now >= flashUntil) {
-            flashUntil = 0;
-            requestFullRepaint();
-        }
-    }
-
-    private void paintBell(Graphics2D g2) {
-        if (System.currentTimeMillis() >= flashUntil) return;
-        g2.setColor(new java.awt.Color(0xFF5555));
-        g2.setStroke(new BasicStroke(2));
-        g2.drawRect(padding + 1, padding + 1,
-                Math.max(1, term.cols * cellW() - 3), Math.max(1, term.rows * cellH() - 3));
     }
 
     @Override
@@ -881,7 +838,6 @@ public final class TermPanel extends JPanel implements KeyListener {
 
         if (copyMode) paintCopyCaret(g2, cols, rows, cellW, cellH, padding, baselineOffset);
         paintScrollbar(g2);
-        paintBell(g2);
 
         if (full) {
             term.clearDamage();

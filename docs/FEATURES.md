@@ -40,9 +40,8 @@ Features implemented in the Java version of TorTTY.
   prompt and the typing are not billed to the command), 9/777 (notifications) and `9;4` (the mintty/ConEmu progress
   form, drawn where `progress_show` says: a two-pixel bar on the bottom of the
   tab label and of the workspace card by default, the percentage on the label
-  under `title`, nothing under `none`, still in the shade of the state — green working, red error, yellow
-  card, still in the shade of the state — green working, red error, yellow
-  waiting, and the indeterminate one as a translucent band of the full width,
+  under `title`, nothing under `none`, still in the shade of the state — green
+  working, yellow waiting, and the indeterminate one as a translucent band of the full width,
   filled in **pixels** so 37% of a 20-cell tab is 7.4 cells of ink; `0` takes it
   away, and an unknown state is swallowed rather than toasted, because a
   program that repeats the report every second would pin a notification),
@@ -603,15 +602,43 @@ place a launch from a desktop icon can show anything.
   error the click also opens the configuration (`B37`) — the fix is one click
   away. A click *beside* the box is the grid's (or the strip's, or the column's):
   the pane only owns its own pixels, so the toolkit delivers the rest itself.
-- `OSC 9`/`777` of the front tab becomes a `Notification` notice (8 s); a
-  background tab keeps its badge, as before.
+- **Every notification is one entry in the tab's list** (`B96`, `docs/NOTIFICATIONS.md`):
+  bounded at eight, keyed by `(source, id)` so a program updating one thing in a
+  loop occupies one entry instead of eight, `title` and `body` kept apart, the
+  child's control characters cleaned out. The sources are the BEL (when
+  `bell visual`), `OSC 9`, `OSC 777`, `OSC 133;D` past `shell_notify_secs` and
+  `OSC 9;4` at a final state; `OSC 7501` and `OSC 99` are backlog (`B97`, `B98`).
+  One sink writes it (`Term.notify`), so the count, the shade and the silence of a
+  repeat are decided once.
+- **One rule decides what an arrival becomes**, and it is one question: is the
+  user looking at this tab — in front **and** the window focused? Then it echoes
+  as the toast titled by its source (`Notification`, `Command finished`,
+  `Progress`), in the shade the state's table gives it, 8 s, and the echo
+  **settles** the entry: the tab's mark follows Rust's `Mark::Fading` and goes by
+  itself after 800 ms. A visual `bell` in front echoes as that fading mark, not as
+  a box — and nothing flashes the grid, because the Rust version draws the mark.
+  Anywhere else (a tab behind, a tab of a workspace that is not on screen, a
+  window behind another application) it is a demand: a dot on the label, no toast,
+  and the words waiting in the list — which the card's tooltip shows.
+- **The card is the workspace's signal**, so it asks about the workspace and not
+  about its tabs: it speaks when something is pending and either the workspace is
+  not the one in front **or** the window has lost the desktop's focus. A card that
+  lit for a tab of the workspace the user is sitting in would be asking for what
+  the tab's own mark already says.
+- **Progress is state, not a call** (`B96`): the bar and the label follow the
+  newest record **still in flight** (`Status.bar()`), one truth for `OSC 9;4` and
+  for a `7501` report when it lands, so a finished command leaves no bar behind —
+  what remains is the notice. A new prompt (`133;A`) dismisses the record, `RIS`
+  clears the table.
 - **A bell or a notification that arrives where nobody is looking** raises the
   badge: a dot before the tab's name and a yellow dot on the workspace card,
-  either one until the tab is visited or the window comes back. A visual `bell` in the tab in front still just flashes;
-  an audible one is the panel's beep for the tab in front and the window's for a
-  background tab, never both. The Rust version asks the window manager for
-  attention instead; Java has no portable way to ask, so the asking stays inside
-  our own window (`B86`).
+  either one until it is looked at — the tab when it is selected, the card when its
+  workspace is entered, and both the moment the window comes back into focus. A
+  visual `bell` in the tab in front just fades the mark;
+  an audible one is a beep **wherever the tab is** — a sound is not a call, so
+  presence has nothing to say about it, which is the Rust version's own rule. The
+  Rust version also asks the window manager for attention; Java has no portable
+  way to ask, so the asking stays inside our own window (`B86`).
 - The colours are the terminal's own (`B40`): the hue is the palette's
   red/green/yellow (so `OSC 4` themes the box live), the fill is the front
   tab's background tinted with it (a light theme gets a light box and dark

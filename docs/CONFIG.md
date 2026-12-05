@@ -31,7 +31,7 @@ after SECS seconds, used by automation), `-V`/`--version`, `--prof`, `--no-vsync
 | `cursor_blink` | `off` | blinking cursor |
 | `scrollback` | `10000` | history lines (0..100000) |
 | `window_padding_width` | `0` | margin around the grid in px (0..200) |
-| `bell` | `none` | `none`, `visual` or `audible` |
+| `bell` | `none` | what the BEL **becomes** (`B96`): `none` discards it, `visual` puts a `BEL` entry in the tab's notification list — which is what makes it markable — and `audible` only beeps |
 | `copy_on_select` | `on` | drag selection also goes to the CLIPBOARD; the PRIMARY selection is always set |
 | `bold_as_bright` | `off` | SGR 1 on the eight low palette colours draws the bright half (xterm's `boldColors`); the palette is the owner's, so it is opt-in (`B71`) |
 | `ligatures` | `off` | `off`, `standard` or `all` (`B27`); the join needs a font that carries the ligature (see `L18`) |

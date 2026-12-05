@@ -28,6 +28,8 @@ public final class Suites {
         l.add(new Area("fonts", FontsChecks::run));
         l.add(new Area("toast", ToastChecks::run));
         l.add(new Area("progress", ProgressChecks::run));
+        l.add(new Area("notifs", NotifsChecks::run));
+        l.add(new Area("status", StatusChecks::run));
         l.add(new Area("wheel", WheelChecks::run));
         l.add(new Area("clip", ClipChecks::run));
         l.add(new Area("session", SessionChecks::run));
