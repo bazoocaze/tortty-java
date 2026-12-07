@@ -34,9 +34,12 @@ public final class TermPanel extends JPanel implements KeyListener {
     /**
      * Who takes a right-click on the grid (`B85`). The panel only says where and
      * when; the app decides whether the rows are the child's (it asked for the
-     * mouse) or ours, and what they can do.
+     * mouse) or ours, and what they can do. It answers whether a menu actually
+     * opened (`B99`): a press that shows nothing is the child's, as in Rust's
+     * `open_menu`, so the panel can tell a menu it owns from a button it merely
+     * swallowed. {@code null} turns it off.
      */
-    private java.util.function.Consumer<java.awt.event.MouseEvent> popup;
+    private java.util.function.Predicate<java.awt.event.MouseEvent> popup;
 
     private float cw, ch;
     private float ascent;
@@ -73,11 +76,20 @@ public final class TermPanel extends JPanel implements KeyListener {
     private int scrollbarGrab;
     private static final int SCROLLBAR_W = 8;
     private java.util.function.BiConsumer<Integer, Integer> onGridChange;
-    private java.util.function.BiConsumer<String, String> onNotice;
+    private Tell onNotice;
     /** Which clipboard failures already spoke (`B94`). */
     private final Clip clip = new Clip();
+    /** Pictures that failed to decode, and the stamp that keeps them from being tried again (`B99`). */
+    private final Pictures pictures = new Pictures();
     /** Where a copy goes; the toolkit unless a check says otherwise (`B94`). */
     private java.util.function.BiPredicate<Boolean, String> clipWriter = this::awtClipboard;
+    /**
+     * The button whose press we consumed for ourselves — the menu, a link, the
+     * middle paste (`B99`, Rust `B88`): it takes its own release with it, or a
+     * child that holds the mouse reads a button coming up that it never saw go
+     * down. Per button, since one press must not vouch for another's release.
+     */
+    private int pressOurs;
 
     private final java.util.HashMap<Integer, java.awt.Color> colorCache = new java.util.HashMap<>();
     private int lastPaintedCursorX = -1;    private int lastPaintedCursorY = -1;
@@ -160,9 +172,10 @@ public final class TermPanel extends JPanel implements KeyListener {
             @Override public void mouseClicked(MouseEvent e) { requestFocusInWindow(); }
             @Override public void mousePressed(MouseEvent e) {
                 // the platform decides which button and which edge opens a menu,
-                // so both edges ask and the first `true` wins
-                if (e.isPopupTrigger()) {
-                    if (popup != null) popup.accept(e);
+                // and only a menu that actually opened is ours: a right press that
+                // shows nothing is the child's, as in Rust's `open_menu`
+                if (e.isPopupTrigger() && popup != null && popup.test(e)) {
+                    pressOurs = e.getButton();
                     return;
                 }
                 requestFocusInWindow();
@@ -186,6 +199,7 @@ public final class TermPanel extends JPanel implements KeyListener {
                     // (`B87`), and Ctrl+click takes either
                     String uri = linkAtCell(term.plainLinkCells(), cellX(e), cellY(e));
                     if (uri != null) {
+                        pressOurs = MouseEvent.BUTTON1;
                         openLink(uri);
                         return;
                     }
@@ -193,11 +207,13 @@ public final class TermPanel extends JPanel implements KeyListener {
                 // Alt takes a **block**: the same columns on every row, dragged
                 // from any corner (Rust `B5`). It is ours even when the child
                 // tracks the mouse — an app that wants the pointer still leaves
-                // the rectangle selection to the hand that asks for it.
+                // the rectangle selection to the hand that asks for it. Shift is
+                // the wider escape (`B99`, Rust `B88`), and with no child holding
+                // the mouse there is nothing to escape from.
+                boolean ours = Click.ours(e.getButton(), e.isShiftDown(), e.isAltDown(),
+                        term.mouseMode != 0);
                 boolean block = e.getButton() == MouseEvent.BUTTON1 && e.isAltDown();
-                boolean select = block || (e.getButton() == MouseEvent.BUTTON1
-                        && (term.mouseMode == 0 || e.isShiftDown()));
-                if (select) {
+                if (e.getButton() == MouseEvent.BUTTON1 && ours) {
                     int x = cellX(e), y = cellY(e);
                     selBlock = block;
                     if (e.getClickCount() >= 2) {
@@ -213,18 +229,21 @@ public final class TermPanel extends JPanel implements KeyListener {
                 }
                 // Button 2 pastes PRIMARY, as xterm does, unless the child tracks
                 // the mouse and Shift is not asking for the local behaviour.
-                if (e.getButton() == MouseEvent.BUTTON2
-                        && (term.mouseMode == 0 || e.isShiftDown())) {
+                if (e.getButton() == MouseEvent.BUTTON2 && ours) {
+                    pressOurs = MouseEvent.BUTTON2;
                     pastePrimary();
                     return;
                 }
                 sendMouse(e, true);
             }
             @Override public void mouseReleased(MouseEvent e) {
-                if (e.isPopupTrigger()) {
-                    if (popup != null) popup.accept(e);
+                // a press we consumed takes its own release with it
+                if (pressOurs == e.getButton()) {
+                    pressOurs = 0;
                     return;
                 }
+                // a platform that triggers on the release still reaches the menu
+                if (e.isPopupTrigger() && popup != null && popup.test(e)) return;
                 if (draggingScrollbar) {
                     draggingScrollbar = false;
                     return;
@@ -373,7 +392,17 @@ public final class TermPanel extends JPanel implements KeyListener {
     public void setOnGridChange(java.util.function.BiConsumer<Integer, Integer> c) { this.onGridChange = c; }
 
     /** Where a notice the panel cannot draw itself goes: the window's toast (`B94`). */
-    public void setOnNotice(java.util.function.BiConsumer<String, String> c) { this.onNotice = c; }
+    public void setOnNotice(Tell c) { this.onNotice = c; }
+
+    /**
+     * What the panel tells the window: a title, a detail and the shade it
+     * deserves — a copy that did not land is a warning, a picture the terminal
+     * could not draw is an error (`B99`).
+     */
+    @FunctionalInterface
+    public interface Tell {
+        void say(String title, String detail, Toast.Sev sev);
+    }
 
     /**
      * Rehearsal (`B94`): puts a selection on the grid, so a check can ask what a
@@ -433,7 +462,7 @@ public final class TermPanel extends JPanel implements KeyListener {
 
 
     /** Installs the grid's context-menu hook (`B85`); {@code null} turns it off. */
-    public void setPopup(java.util.function.Consumer<java.awt.event.MouseEvent> hook) { popup = hook; }
+    public void setPopup(java.util.function.Predicate<java.awt.event.MouseEvent> hook) { popup = hook; }
 
     /**
      * Forgets the modifier keys. The window lost the focus, so their releases went
@@ -457,6 +486,8 @@ public final class TermPanel extends JPanel implements KeyListener {
     }
 
     public void forgetModifiers() {
+        // the release that would have cleared it went to the other window
+        pressOurs = 0;
         if (ctrlDown) {
             ctrlDown = false;
             requestFullRepaint();
@@ -1195,7 +1226,7 @@ public final class TermPanel extends JPanel implements KeyListener {
         Selection.Span span = term.outputSpan();
         if (span == null) {
             tell("Copy output", "no command output to take: the shell sends no "
-                    + "`OSC 133` marks, or the output fell out of the history");
+                    + "`OSC 133` marks, or the output fell out of the history", Toast.Sev.WARN);
             return;
         }
         String text = Selection.text(term, span);
@@ -1599,16 +1630,27 @@ public final class TermPanel extends JPanel implements KeyListener {
      * arrives later is composed here, so a plain still image costs one decode.
      */
     private java.awt.image.BufferedImage frameOf(KittyImages.Image img) {
+        // what the picture is showing is the only frame that has to exist: a frame
+        // further on is built when the animation reaches it, so broken bytes in a
+        // frame nobody is looking at cannot cost the visible picture (`B99`)
+        int need = img.frames.size() + 1;
+        int want = Math.min(Math.max(1, img.current), need);
+        // a picture that already failed at this version is not decoded again: the
+        // paint would pay for it every time and the animation timer sixty times a
+        // second (`B99`)
+        if (pictures.lost(img.id, img.version, want)) return null;
         Pic p = pics.get(img.id);
         if (p != null && p.version == img.version && p.canvas != null) {
             // fall through to compose what is missing
         } else {
-            if (pics.size() > 64) pics.clear();
+            if (pics.size() > 64) {
+                pics.clear();
+                pictures.forget(); // the pixels went with it, and so did the record
+            }
             p = new Pic();
             p.version = img.version;
             pics.put(img.id, p);
         }
-        int need = img.frames.size() + 1;
         if (p.canvas == null || p.canvas.length < need) {
             java.awt.image.BufferedImage[] grown = new java.awt.image.BufferedImage[need];
             if (p.canvas != null) System.arraycopy(p.canvas, 0, grown, 0, p.canvas.length);
@@ -1616,20 +1658,38 @@ public final class TermPanel extends JPanel implements KeyListener {
         }
         if (p.built == 0) {
             p.canvas[0] = decodeImage(img); // the root frame is the image itself
-            if (p.canvas[0] == null) return null;
+            if (p.canvas[0] == null) {
+                refusePicture(img, 1, "the picture did not decode");
+                return null;
+            }
             p.built = 1;
         }
-        while (p.built < need) {
+        while (p.built < want) {
             java.awt.image.BufferedImage c = compose(img, p, p.built + 1);
-            if (c == null) break;
+            if (c == null) {
+                // a frame whose bytes do not decode: the picture is refused once,
+                // and `lost()` keeps the next paint from decoding it again
+                refusePicture(img, p.built + 1, "a frame of the picture did not decode");
+                break;
+            }
             p.canvas[p.built++] = c;
         }
         if (p.built == 0) return null;
         // `a=c` joins two finished canvases, so it runs once they are all built:
         // the model kept the requests, the pixels are ours
         applyComposes(img, p, need);
-        int cur = Math.min(Math.max(1, img.current), p.built);
-        return p.canvas[cur - 1];
+        return p.canvas[Math.min(want, p.built) - 1];
+    }
+
+    /**
+     * Says a picture could not be drawn, once per version and frame (`B99`, Rust
+     * `fe49699`): without the notice a hole where the picture should be reads as
+     * a broken terminal, and without the record the same broken bytes are decoded
+     * on every paint.
+     */
+    private void refusePicture(KittyImages.Image img, int frame, String why) {
+        if (!pictures.failed(img.id, img.version, frame)) return;
+        tell("Image refused", "image " + img.id + ": " + why, Toast.Sev.ERR);
     }
 
     /**
@@ -2126,10 +2186,10 @@ public final class TermPanel extends JPanel implements KeyListener {
 
     /**
      * Tells the owner something the panel knows and the window does not (`B94`,
-     * `B95`): the box when there is one, a line otherwise.
+     * `B95`, `B99`): the box when there is one, a line otherwise.
      */
-    private void tell(String title, String detail) {
-        if (onNotice != null) onNotice.accept(title, detail);
+    private void tell(String title, String detail, Toast.Sev sev) {
+        if (onNotice != null) onNotice.say(title, detail, sev);
         else System.err.println("tortty-java: " + title + ": " + detail);
     }
 
@@ -2143,7 +2203,7 @@ public final class TermPanel extends JPanel implements KeyListener {
         if (!clip.tell(kind)) return;
         String detail = what + " — " + Clip.GONE;
         if (kind == Clip.ASKED) {
-            tell(title, detail);
+            tell(title, detail, Toast.Sev.WARN);
         } else {
             System.err.println("tortty-java: " + title + ": " + detail);
         }

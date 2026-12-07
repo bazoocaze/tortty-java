@@ -629,8 +629,10 @@ public final class Main {
          * right-click is the child's and `Shift` asks for ours, the same rule the
          * selection follows.
          */
-        private void gridMenu(Workspace w, Tab t, MouseEvent e) {
-            if (!(e.isShiftDown() || t.term.mouseMode == 0)) return;
+        /** Opens the grid menu, answering whether it did (`B99`): a right press
+         *  the menu does not take is the child's when it tracks the mouse. */
+        private boolean gridMenu(Workspace w, Tab t, MouseEvent e) {
+            if (!(e.isShiftDown() || t.term.mouseMode == 0)) return false;
             String link = t.panel.linkAt(e.getX(), e.getY());
             JPopupMenu m = new JPopupMenu();
             JMenuItem copy = new JMenuItem(ui.Chrome.GRID_MENU.get(0));
@@ -651,6 +653,7 @@ public final class Main {
             m.add(neu);
             ui.Chrome.menuSized(m);
             m.show(t.panel, e.getX(), e.getY());
+            return true;
         }
 
         /** Whether there is text to paste — what decides the Paste row (`B85`). */
@@ -2159,6 +2162,12 @@ public final class Main {
                 // the clipboard is the window's, not the tab's: a background
                 // tab may put text on it while another one is in front
                 t.panel.checkClipboard();
+                // a picture the terminal refused on the wire is said once, in a
+                // box: the stream it came on carries no error channel, and a hole
+                // in the grid reads as a broken terminal (`B99`)
+                for (String why : term.takeRefused()) {
+                    notice("Image refused", why, Toast.Sev.ERR);
+                }
                 final boolean front = activeTab() == t;
                 final boolean watched = frame.isActive();
                 if (front) {
@@ -2241,7 +2250,7 @@ public final class Main {
             final Term term = t.term;
             // `B94`: a copy the owner asked for and did not get is the window's
             // to say — the panel cannot draw a box over a grid it does not own
-            t.panel.setOnNotice((title, detail) -> notice(title, detail, ui.Toast.Sev.WARN));
+            t.panel.setOnNotice((title, detail, sev) -> notice(title, detail, sev));
             t.panel.setOnGridChange((cols, rows) -> {
                 term.resize(cols, rows);
                 if (t.pty != null) t.pty.resize(cols, rows);

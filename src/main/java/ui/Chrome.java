@@ -305,9 +305,40 @@ public final class Chrome {
             }
         }
 
-        // the content border is a light frame around the page: the keys
-        // below darken everything but one white edge, which comes from the
-        // theme instead, so the four edges go quiet here
+        /**
+         * `B99`: a single tab has no bar (Rust `94dc511`). The strip is a row of
+         * text tall, and with one tab it is a row of the child's output spent on a
+         * chip that chooses nothing — what the workspace card and the window title
+         * already name. The row it would take belongs to the grid.
+         */
+        @Override protected int calculateTabAreaHeight(int placement, int rows, int rh) {
+            if (tabPane != null && tabPane.getTabCount() <= 1) return 0;
+            return super.calculateTabAreaHeight(placement, rows, rh);
+        }
+
+        /**
+         * And nothing is painted where the bar is not: a chip drawn into a
+         * zero-height box is a sliver over the first row of the grid.
+         */
+        @Override protected void paintTabArea(java.awt.Graphics g, int placement, int selected) {
+            if (tabPane != null && tabPane.getTabCount() <= 1) return;
+            super.paintTabArea(g, placement, selected);
+        }
+
+        /**
+         * The height this strip would take right now. The rehearsal cannot ask
+         * the UI directly — the method it calls is protected in a package the
+         * module system keeps closed — so the question is asked from inside, and
+         * `Chrome.tabAreaHeight` hands the answer out.
+         */
+        int areaHeight() {
+            return calculateTabAreaHeight(tabPane.getTabPlacement(), tabPane.getTabRunCount(),
+                    maxTabHeight);
+        }
+
+        // the content border is a light frame around the page: the keys below
+        // darken everything but one white edge, which comes from the theme
+        // instead, so the four edges go quiet here
         @Override protected void paintContentBorderTopEdge(java.awt.Graphics g, int tabPlacement,
                 int selectedIndex, int x, int y, int w, int h) {}
         @Override protected void paintContentBorderBottomEdge(java.awt.Graphics g, int tabPlacement,
@@ -340,6 +371,15 @@ public final class Chrome {
     /** Dresses one strip: our UI, our size, our background, opaque. */
     public static void chromePane(JTabbedPane pane, int bg) {
         chromePane(pane, bg, null);
+    }
+
+    /**
+     * How tall the bar over this pane is at its tab count (`B99`): zero with one
+     * tab, since a chip that chooses nothing is not worth a row of the child's
+     * output. The rehearsal reads the rule here, at the layout, not in pixels.
+     */
+    public static int tabAreaHeight(JTabbedPane pane) {
+        return pane.getUI() instanceof TabChrome tc ? tc.areaHeight() : -1;
     }
 
     /**

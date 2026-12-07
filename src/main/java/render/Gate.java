@@ -93,6 +93,8 @@ public final class Gate {
         theToolTipRunsAPointUnderTheChrome();
         clicksBesideTheToastAreTheGrids();
         theLinkUnderlineDoesNotOutliveTheKey();
+        aPictureThatDoesNotDecodeIsRefusedOnce();
+        aSingleTabHasNoBar();
 
         System.out.println(failures == 0
                 ? "render-check: " + checks + " checks, PASSED"
@@ -556,7 +558,7 @@ public final class Gate {
         is("the selection covers the first six cells", p.hasSelection());
 
         java.util.List<String> said = new java.util.ArrayList<>();
-        p.setOnNotice((title, detail) -> said.add(title + ": " + detail));
+        p.setOnNotice((title, detail, sev) -> said.add(title + ": " + detail));
         p.setClipWriter((primary, text) -> false);   // the session has no clipboard
         p.copySelectionNow();
         is("the chord speaks when the copy does not land", said.size() == 1);
@@ -584,7 +586,7 @@ public final class Gate {
         TermPanel p = panel(t);
         java.util.List<String> said = new java.util.ArrayList<>();
         java.util.List<String> wrote = new java.util.ArrayList<>();
-        p.setOnNotice((title, detail) -> said.add(title + ": " + detail));
+        p.setOnNotice((title, detail, sev) -> said.add(title + ": " + detail));
         p.setClipWriter((primary, text) -> { wrote.add(text); return true; });
         p.copyOutputNow();
         eq("the output alone lands on the clipboard", wrote.isEmpty() ? "<none>" : wrote.get(0),
@@ -599,7 +601,7 @@ public final class Gate {
         TermPanel q = panel(bare);
         java.util.List<String> saidBare = new java.util.ArrayList<>();
         java.util.List<String> wroteBare = new java.util.ArrayList<>();
-        q.setOnNotice((title, detail) -> saidBare.add(title + ": " + detail));
+        q.setOnNotice((title, detail, sev) -> saidBare.add(title + ": " + detail));
         q.setClipWriter((primary, text) -> { wroteBare.add(text); return true; });
         q.copyOutputNow();
         is("no marks means nothing was copied", wroteBare.isEmpty());
@@ -1071,6 +1073,178 @@ public final class Gate {
             javax.imageio.ImageIO.write(img, "png", new java.io.File(keepDir, name + ".png"));
         } catch (Exception ignored) {
         }
+    }
+
+    /**
+     * `B99`: a picture that decodes to nothing is a hole in the grid, and it is
+     * decoded again on every paint — the same broken bytes, forever. The panel
+     * keeps the refusal and says it once, in the shade an error deserves
+     * (Rust `fe49699`). The rehearsal feeds a PNG whose header is readable and
+     * whose body is missing: the terminal takes it on the wire, only the paint
+     * finds out.
+     */
+    private static void aPictureThatDoesNotDecodeIsRefusedOnce() {
+        Term t = new Term(COLS, ROWS);
+        t.setTheme(theme());
+        t.cursorVisible = false;
+        TermPanel p = panel(t);
+        java.util.List<String> said = new java.util.ArrayList<>();
+        java.util.List<ui.Toast.Sev> shades = new java.util.ArrayList<>();
+        p.setOnNotice((title, detail, sev) -> { said.add(title + ": " + detail); shades.add(sev); });
+        byte[] broken = pngHeaderOnly(2, 2);
+        feed(t, E + "_Ga=T,f=100,i=5;"
+                + java.util.Base64.getEncoder().encodeToString(broken) + E + "\\");
+        is("the terminal takes the picture on the wire", t.images.image(5) != null);
+
+        paint(p, t);
+        eq("a picture that does not decode is said once", said.size(), 1);
+        is("and the words name the picture and the reason: " + said,
+                !said.isEmpty() && said.get(0).startsWith("Image refused: image 5:"));
+        is("and it is an error, not a warning",
+                !shades.isEmpty() && shades.get(0) == ui.Toast.Sev.ERR);
+
+        paint(p, t);
+        paint(p, t);
+        eq("a second paint decodes nothing and says nothing", said.size(), 1);
+
+        // a resend is a new version, which is the only thing that earns a retry
+        feed(t, E + "_Ga=T,f=100,i=5,d=i;"
+                + java.util.Base64.getEncoder().encodeToString(broken) + E + "\\");
+        paint(p, t);
+        eq("a picture sent again is tried again, and refused again", said.size(), 2);
+
+        // a good picture keeps drawing when a frame further on is broken: frames
+        // are composed when the animation reaches them, not on the first paint
+        Term u = new Term(COLS, ROWS);
+        u.setTheme(theme());
+        u.cursorVisible = false;
+        TermPanel q = panel(u);
+        java.util.List<String> after = new java.util.ArrayList<>();
+        q.setOnNotice((title, detail, sev) -> after.add(title + ": " + detail));
+        feed(u, E + "_Ga=T,f=100,i=6;"
+                + java.util.Base64.getEncoder().encodeToString(redPng()) + E + "\\");
+        int drew = red(paint(q, u));
+        is("a picture whose root decodes is drawn: " + drew + " px", drew > 0);
+        feed(u, E + "_Ga=f,f=100,i=6;"
+                + java.util.Base64.getEncoder().encodeToString(
+                        new byte[] {1, 2, 3, 4, 5, 6, 7, 8}) + E + "\\");
+        eq("a broken frame leaves the visible picture untouched", red(paint(q, u)), drew);
+        eq("and it is not said until the animation asks for it", after.size(), 0);
+    }
+
+    /** A real 2x2 red PNG: a picture the screen layer can decode and draw. */
+    private static byte[] redPng() {
+        java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(2, 2,
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) bi.setRGB(x, y, 0xFF0000);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try {
+            if (!javax.imageio.ImageIO.write(bi, "png", out)) return new byte[0];
+        } catch (java.io.IOException e) {
+            return new byte[0];
+        }
+        return out.toByteArray();
+    }
+
+    /** Pixels close to pure red: what a red picture puts on the grid. */
+    private static int red(int[] px) {
+        int n = 0;
+        for (int v : px) if (((v >> 16) & 0xFF) > 150 && ((v >> 8) & 0xFF) < 90) n++;
+        return n;
+    }
+
+
+    /**
+     * `B99`: with one tab there is no bar at all (Rust `94dc511`) — the strip is a
+     * row of the child's output spent on a chip that chooses nothing. The
+     * rehearsal asks the layout, not the pixels: where the page starts with one
+     * tab and with two.
+     */
+    private static void aSingleTabHasNoBar() {
+        javax.swing.JTabbedPane one = stripPane();
+        one.addTab("only", new javax.swing.JPanel());
+        one.setSize(300, 200);
+        one.doLayout();
+        int noBar = one.getComponent(0).getY();
+        is("a single tab leaves the page at the top, with no bar over it: y=" + noBar, noBar <= 6);
+        eq("and the strip it would have drawn is zero tall", ui.Chrome.tabAreaHeight(one), 0);
+
+        javax.swing.JTabbedPane two = stripPane();
+        two.addTab("first", new javax.swing.JPanel());
+        two.addTab("second", new javax.swing.JPanel());
+        two.setSize(300, 200);
+        two.doLayout();
+        is("two tabs bring the bar back, and the page goes down with it",
+                two.getComponent(0).getY() > noBar);
+        is("the strip answers its own height again", ui.Chrome.tabAreaHeight(two) > 0);
+
+        // the row the bar gave back is a row of text, not a hairline
+        int band = two.getComponent(0).getY() - noBar;
+        is("the bar stands a row of text tall: " + band + "px", band >= 14);
+
+        // and nothing is painted where the bar is not: a chip in a zero-height box
+        // would be a sliver of pixels over the first row of the grid. The frame
+        // the page wears at its own edges is left out — only the inside counts
+        eq("a single tab paints no chip over the first rows", insetInk(one, band), 0);
+        is("two tabs do paint one", insetInk(two, band) > 0);
+
+        // closing back down to one tab gives the row back again
+        two.removeTabAt(1);
+        two.doLayout();
+        is("closing back to one tab returns the page to the top",
+                two.getComponent(0).getY() == noBar);
+    }
+
+    /**
+     * Ink in the strip's band, inside the page's own frame, over a page tinted a
+     * colour the chrome never uses: anything painted there is a chip or the bar.
+     */
+    private static int insetInk(javax.swing.JTabbedPane pane, int band) {
+        java.awt.image.BufferedImage bi = new java.awt.image.BufferedImage(300, 200,
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = bi.createGraphics();
+        try {
+            g.setColor(new java.awt.Color(0xFF00FF));
+            g.fillRect(0, 0, 300, 200);
+            for (int i = 0; i < pane.getTabCount(); i++) {
+                pane.getComponentAt(i).setBackground(new java.awt.Color(0xFF00FF));
+            }
+            pane.paint(g);
+        } finally {
+            g.dispose();
+        }
+        int ink = 0;
+        for (int y = 5; y < band; y++) {
+            for (int x = 6; x < 294; x++) if ((bi.getRGB(x, y) & 0xFFFFFF) != 0xFF00FF) ink++;
+        }
+        return ink;
+    }
+
+    private static javax.swing.JTabbedPane stripPane() {
+        javax.swing.JTabbedPane pane = new javax.swing.JTabbedPane();
+        ui.Chrome.chromePane(pane, BG);
+        return pane;
+    }
+
+    /** The 24 bytes a PNG header is: signature, `IHDR`, and the size — no pixels. */
+    private static byte[] pngHeaderOnly(int w, int h) {
+        byte[] d = new byte[24];
+        byte[] sig = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+        System.arraycopy(sig, 0, d, 0, 8);
+        d[11] = 13;
+        d[12] = 'I';
+        d[13] = 'H';
+        d[14] = 'D';
+        d[15] = 'R';
+        d[16] = (byte) (w >>> 24);
+        d[17] = (byte) (w >>> 16);
+        d[18] = (byte) (w >>> 8);
+        d[19] = (byte) w;
+        d[20] = (byte) (h >>> 24);
+        d[21] = (byte) (h >>> 16);
+        d[22] = (byte) (h >>> 8);
+        d[23] = (byte) h;
+        return d;
     }
 
     private static Theme theme() {

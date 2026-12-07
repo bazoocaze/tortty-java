@@ -2624,3 +2624,62 @@ notificou com o tom do erro e não deixou barra (não está em curso); o BEL `vi
 passou a ser uma entrada da lista. Gate verde: selftest 2114, render 132. O `7501`
 e o `99` ficaram em backlog (`B97`, `B98`) — a tabela e a lista que eles escrevem já
 existem.
+
+## 2026-12-06 — a picture refused once, a row the bar gave back, and the press Shift takes (`B99`)
+
+**Context.** Two small rules the Rust version had that Java did not: a picture the
+screen layer cannot draw left a hole with no explanation and was decoded again on
+every paint (Rust `fe49699`), and a window with a single tab paid a whole strip of
+the child's output for a chip that chooses nothing (Rust `94dc511`). The gap
+analysis also found `463c6f6` unported: a PNG took `s=`/`v=` over its own `IHDR`,
+so it was stored at one size and decoded at another. A third the owner named as
+already ported — `Shift` taking the press back from a child that holds the mouse
+(Rust `042c53c`, `B88`) — turned out to be half there: the selection on Left was
+ours, but every press we consumed for ourselves (the menu, a link, the middle
+paste) still let its **release** through, and a right press that opened no menu
+was swallowed whole.
+
+**Activities.** `KittyImages` gained `MAX_IMAGE_PIXELS` (8 500 000, the same
+ceiling `Sixel` already had) checked where the size is read — `EINVAL:pixels` for
+`a=t`/`a=f`, and a `refused` list on the `Result` for the two protocols with no
+reply channel (`OSC 1337`, sixel). `dims` sizes a PNG by its header and ignores the
+hint beside it — and a PNG is only a PNG when its signature is there, so bytes
+that merely start with a size are answered `EINVAL:size` instead of stored.
+`term/Term` drains those refusals (`takeRefused()`) and `Main` turns each into an
+error toast. The late half is `ui/Pictures`: the version under which a decode
+failed, and the frame it broke at, so `frameOf` neither retries it nor says it
+twice. The key is the version and not the current frame, which the animation moves
+several times a second — that would be a retry per step, the cost the record
+exists to avoid. `frameOf` also builds only the frames the picture is showing, so
+broken bytes in a frame nobody looks at cannot cost the visible one, and the
+panel's notice hook grew a severity for it. `Chrome.TabChrome`
+returns a zero-height tab area at one tab and paints none, so the pane's page
+starts at the top. For the pointer, `TermPanel` gained `pressOurs` — a press we
+consumed takes its own release with it, as Rust's `press_ours` — set by the menu,
+by `Ctrl+click` on a link and by the middle paste. The popup hook now answers
+whether a menu actually opened (a `Predicate`, with `Main.gridMenu` returning
+false when the child owns the button), so a right press with the child tracking
+the mouse and no Shift goes to the child instead of vanishing.
+
+**Result.** Live on Xvfb: a PNG header with no pixels was accepted on the wire
+(`images=1, placements=1`) and refused at paint with `Image refused — image 5: the
+picture did not decode` in the error shade, once; a valid 40x24 PNG still drew
+(1936 red pixels). A window with one tab read `rows=24`, with two `rows=22`, and
+`24` again when the second closed. The pointer, measured in bytes at a child that
+had asked for the mouse: a left click arrived as press and release, `Shift+Left`
+as nothing, a right click as press and release (`Shift+Right` opened our grid menu
+and sent nothing), `Shift+Middle` pasted and sent nothing — where before the fix
+the right and middle releases leaked as a bare `ESC[<6;…m`. Gate: selftest 2168
+(+45), render-check 149 (+17).
+
+**Review.** A sub-agent read the batch against the Rust commits and found seven
+things, all fixed here: the compose loop built every frame and retired the whole
+picture on one bad frame; the record was keyed on the frame being shown, so an
+animation retried and re-reported on every step; the release edge stopped asking
+for the menu and returned before the selection's own cleanup; `pressOurs` was one
+boolean for all buttons (now per button, cleared when the window loses the focus);
+a PNG was sized without checking its signature; the iTerm2 ceiling fired after the
+TIFF had already been decoded; and an `OSC 1337` of unreadable size said nothing.
+The pointer rule moved into `ui/Click`, a pure predicate with its own checks —
+Rust's table plus the case Java has and Rust does not, a child that never asked
+for the mouse.

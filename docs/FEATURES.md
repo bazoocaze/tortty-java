@@ -132,6 +132,25 @@ Features implemented in the Java version of TorTTY.
   the history, is pruned with it, and `ED 3` clears it. Verified with `chafa 1.14`
   (`-f kitty` draws the picture; `-f sixels` and `-f iterm` draw nothing — see
   `L25`).
+- A picture is **sized by its header and capped by its pixels** (`B99`): a PNG is
+  sized by its `IHDR`, and `s=`/`v=` beside it are ignored — honouring them stored
+  the picture at one size and decoded it at another, which draws the corner of it.
+  A PNG whose signature is not there is not sized at all: it is answered
+  `EINVAL:size`, as Rust does.
+  Every protocol shares one ceiling of 8 500 000 pixels, checked where the size is
+  read: a kitty transmission or frame above it is answered `EINVAL:pixels`, while a
+  sixel or an `OSC 1337` — which carry no reply channel — refuses it to the owner.
+  An `OSC 1337` whose size cannot be read is refused the same way, with Rust's
+  words (*the image is not the size it claims*). The one size nobody states is an
+  iTerm2 TIFF, which is measured after the decode; every other path is refused
+  before a byte is allocated.
+  A picture the screen layer cannot decode is a hole in the grid, so it is refused
+  **once, with a notice**: `Image refused — image N: the picture did not decode`,
+  under the version it was sent with, and that version is not decoded again on the
+  next paint (the animation timer would pay for it sixty times a second). A resend
+  is a new version, and the only thing that earns another try. Only the frames the
+  picture is showing are built, so bytes that break a frame the animation has not
+  reached cost the visible picture nothing.
 - Through a multiplexer (`B62`): `kitten icat --passthrough tmux`, `bicat` and an
   editor inside `tmux` wrap each sequence in `DCS tmux;` with the `ESC`s doubled;
   the picture, the frames and the replies all survive it, and the cells land
@@ -412,8 +431,14 @@ Features implemented in the Java version of TorTTY.
   the same columns on every row, dragged from any corner, copied one line each —
   the column of a table, not the ends of its lines (`B5`). It is ours even when
   the child tracks the mouse (`?1000`…): an app that owns the pointer still
-  leaves the rectangle to the hand that asks for it. A triple click follows a
-  soft-wrapped paragraph (`B31`): from column 0 of its first row to the last cell
+  leaves the rectangle to the hand that asks for it. **Shift** takes any press
+  back from a child holding the mouse — the selection on Left, the menu on
+  Right, the paste on Middle (`B99`, Rust `B88`) — and a press we consumed for
+  ourselves takes its own release with it, so the child never reads a
+  button-up it never saw go down. A right press that opens no menu is not
+  consumed: with the child tracking the mouse and no Shift, the button is its.
+  A triple click follows a soft-wrapped paragraph (`B31`): from column 0 of its
+  first row to the last cell
   with ink, so copying a wrapped log line is one click and the copy carries no
   newline inside the paragraph. A double click ends a word only at whitespace, so
   a path comes out whole. The PRIMARY selection is set on release (button
@@ -539,7 +564,11 @@ Features implemented in the Java version of TorTTY.
   list with `Super+Shift+Up`/`Down` or by **dragging its card** (`B72`): half a
   card of travel starts the move, the card takes the place of the one the
   pointer is over, and a drag held in the strip below the cards (or in the
-  caption above them) walks the column by itself, one card every 500 ms. The
+  caption above them) walks the column by itself, one card every 500 ms. A
+  workspace with a **single tab has no strip at all** (`B99`, Rust `94dc511`): the
+  bar is a row of the child's output spent on a chip that chooses nothing, so the
+  window gains those rows — two at the default font — and the strip comes back the
+  moment a second tab arrives. The
   workspace in front follows the move, and a card that crosses it leaves the same
   workspace in front — the numbering is the list's order, so it is the order that
   is saved and restored. No tabs are listed inside the

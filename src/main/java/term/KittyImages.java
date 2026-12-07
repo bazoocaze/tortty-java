@@ -57,6 +57,17 @@ public final class KittyImages {
      */
     public static final int FMT_SIXEL = 113;
     public static final int FMT_SIXEL_ALPHA = 114;
+    /**
+     * The ceiling on a picture, in pixels, whatever the protocol (`B99`, Rust
+     * `MAX_IMAGE_PIXELS`): 4K at the widest, above any screen a cell grid is drawn
+     * on and below what a broken stream could ask for. It is also what the UI
+     * allocates before it draws, and a PNG header names any size for a handful of
+     * bytes — {@link #MAX_APC} caps the compressed side, not what it expands to.
+     * {@link Sixel#MAX_PIXELS} is the same number, and `PicturesChecks` keeps them
+     * from drifting apart.
+     */
+    public static final int MAX_IMAGE_PIXELS = 8_500_000;
+
     /** How many sixel pictures are kept: they have no id to delete them by. */
     public static final int SIXEL_KEEP = 64;
 
@@ -239,7 +250,10 @@ public final class KittyImages {
         byte[] body = Sixel.body(dcs);
         int[] size = body == null ? null : Sixel.size(body);
         if (size == null) return out; // the stream draws nothing
-        if ((long) size[0] * size[1] > Sixel.MAX_PIXELS) return out;
+        if (tooBig(size[0], size[1])) {
+            out.refused.add("sixel: the picture is above the pixel cap");
+            return out;
+        }
         int key = Math.max(1, nextId++);
         generation++;
         Image img = new Image(key, 0, generation, size[0], size[1],
@@ -307,8 +321,15 @@ public final class KittyImages {
         if (data.length > MAX_APC) return out;
         // `chafa -f iterm` sends an uncompressed TIFF; `imgcat` sends a PNG
         if (isTiff(data)) {
+            // a TIFF states no size this side can read without decoding it, so the
+            // ceiling comes right after the pixels exist — later than the kitty and
+            // PNG paths, which are refused before a byte is allocated
             Raster tiff = tiffRgba(data);
             if (tiff == null) return out;
+            if (tooBig(tiff.width, tiff.height)) {
+                out.refused.add("the image is above the pixel cap");
+                return out;
+            }
             data = tiff.rgba;
             kv.put("s", Integer.toString(tiff.width));
             kv.put("v", Integer.toString(tiff.height));
@@ -321,6 +342,16 @@ public final class KittyImages {
             int[] size = pngSize(data);
             if (size != null) { iw = size[0]; ih = size[1]; }
         }
+        // a PNG states its size in its header: refuse it before anything decodes
+        if (tooBig(iw, ih)) {
+            out.refused.add("the image is above the pixel cap");
+            return out;
+        }
+        // nothing to draw it against, and no reply channel to tell the child
+        if (iw <= 0 || ih <= 0) {
+            out.refused.add("the image is not the size it claims");
+            return out;
+        }
         int cw = Math.max(1, cellW), ch = Math.max(1, cellH);
         int c = itermCells(kv.get("width"), cols, cw, iw);
         int r = itermCells(kv.get("height"), rows, ch, ih);
@@ -328,7 +359,14 @@ public final class KittyImages {
         if (c > 0) kv.put("c", Integer.toString(c));
         if (r > 0) kv.put("r", Integer.toString(r));
         int fmt = formatOf(kv, data);
-        if (dims(kv, data, fmt) == null) return out;
+        int[] dim = dims(kv, data, fmt);
+        if (dim == null) return out;
+        // no protocol reply reaches the child from here, so what is refused is
+        // said to the owner instead (Rust's `Output::refused`)
+        if (tooBig(dim[0], dim[1])) {
+            out.refused.add("the image is above the pixel cap");
+            return out;
+        }
         // a display transmission, without the kitty reply: the cursor ends below
         // the picture, since `chafa` sends one `\r\n` after it and a terminal
         // that keeps the cursor where it was prints the prompt over the picture
@@ -411,6 +449,13 @@ public final class KittyImages {
     /** What the {@link Term} must do after an APC. */
     public static final class Result {
         public final List<String> responses = new ArrayList<>(1);
+        /**
+         * Pictures refused with no wire to answer on (`B99`): an `OSC 1337` and a
+         * sixel carry no error channel, so the reason travels to the app, which
+         * says it once in a box. A kitty transmission is answered on its own
+         * `EINVAL:pixels` and does not come here.
+         */
+        public final List<String> refused = new ArrayList<>(0);
         /** Rows the image took ({@code C=1} asks not to use them). */
         public int lines;
         public boolean moveCursor;
@@ -839,6 +884,10 @@ public final class KittyImages {
             out.responses.add("Gi=" + id + ";EINVAL:size");
             return;
         }
+        if (tooBig(dim[0], dim[1])) {
+            out.responses.add("Gi=" + id + ";EINVAL:pixels");
+            return;
+        }
         int width = dim[0], height = dim[1];
         int key = id == 0 ? Math.max(1, nextId++) : id;
         generation++;
@@ -873,6 +922,10 @@ public final class KittyImages {
         int[] dim = dims(kv, data, fmt);
         if (dim == null) {
             if (!quiet) out.responses.add(who + ";EINVAL:size");
+            return;
+        }
+        if (tooBig(dim[0], dim[1])) {
+            if (!quiet) out.responses.add(who + ";EINVAL:pixels");
             return;
         }
         if (img.frameBytes + data.length > MAX_APC) {
@@ -1305,10 +1358,13 @@ public final class KittyImages {
     private static int[] dims(Map<String, String> kv, byte[] data, int fmt) {
         int width, height;
         if (fmt == FMT_PNG) {
+            // a PNG is sized by its header, and `s=`/`v=` beside it are ignored:
+            // honouring them stored a picture at one size and decoded it at
+            // another, which draws the corner of it (`B99`, Rust `463c6f6`)
             int[] size = pngSize(data);
             if (size == null) return null;
-            width = kv.containsKey("s") ? parse(kv.get("s"), size[0]) : size[0];
-            height = kv.containsKey("v") ? parse(kv.get("v"), size[1]) : size[1];
+            width = size[0];
+            height = size[1];
         } else {
             width = parse(kv.get("s"), 0);
             height = parse(kv.get("v"), 0);
@@ -1318,9 +1374,31 @@ public final class KittyImages {
         return width > 0 && height > 0 ? new int[] {width, height} : null;
     }
 
-    /** Width and height from the PNG IHDR, or null when the signature is not there. */
+    /**
+     * A picture above {@link #MAX_IMAGE_PIXELS}: the UI decodes it into
+     * `w × h × 4` before a single pixel is drawn, so the ceiling is checked where
+     * the size is read — the kitty `s=`/`v=`, a PNG's `IHDR`, the sixel header —
+     * not when the memory is gone. The one exception is an iTerm2 TIFF, which
+     * carries no size this side can read without decoding it: there the check
+     * comes immediately after the raster exists.
+     */
+    public static boolean tooBig(int width, int height) {
+        return (long) width * height > MAX_IMAGE_PIXELS;
+    }
+
+    /** The eight bytes every PNG starts with (Rust's `png_size` asks the same). */
+    private static final byte[] PNG_SIG =
+            {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+
+    /**
+     * Width and height from the PNG IHDR, or null when the signature is not there:
+     * bytes 16…23 of something that is not a PNG are not a size, and reading them
+     * as one stored a picture at a size nothing would ever decode (`B99`, Rust
+     * `463c6f6` refuses with `EINVAL:size`).
+     */
     private static int[] pngSize(byte[] d) {
         if (d.length < 24) return null;
+        for (int i = 0; i < PNG_SIG.length; i++) if (d[i] != PNG_SIG[i]) return null;
         int w = be32(d, 16), h = be32(d, 20);
         if (w <= 0 || h <= 0) return null;
         return new int[] {w, h};

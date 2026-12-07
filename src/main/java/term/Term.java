@@ -1986,6 +1986,40 @@ public final class Term {
     }
 
     /**
+     * Pictures the terminal refused, with the reason (`B99`): a hole in the grid
+     * where a picture should be reads as a broken terminal, so the app says what
+     * was refused instead. Drained by {@link #takeRefused()}.
+     */
+    private final java.util.List<String> refused = new java.util.ArrayList<>();
+
+    /**
+     * How many refusals one read may leave for the app: a child that draws a
+     * broken picture in a loop would otherwise raise a box per attempt, and the
+     * first one already said everything.
+     */
+    private static final int REFUSED_MAX = 8;
+
+    /** Takes what a picture layer refused, up to {@link #REFUSED_MAX}. */
+    private void refusals(KittyImages.Result r) {
+        for (String why : r.refused) {
+            if (refused.size() >= REFUSED_MAX) return;
+            refused.add(why);
+        }
+    }
+
+    /**
+     * What the terminal refused to draw since the last call, emptied as it is read
+     * (Rust's `take_refused`). Only refusals with no wire to answer on come here:
+     * a kitty transmission already gets its `EINVAL` reply.
+     */
+    public java.util.List<String> takeRefused() {
+        if (refused.isEmpty()) return java.util.List.of();
+        java.util.List<String> out = java.util.List.copyOf(refused);
+        refused.clear();
+        return out;
+    }
+
+    /**
      * A `DCS` that is not a multiplexer's: it may be a sixel (`B65`), which is a
      * picture at the cursor. The picture takes the rows it covers and the cursor
      * ends **below** it at the left margin — `chafa` sends no newline of its own,
@@ -1995,6 +2029,7 @@ public final class Term {
     private void sixelDcs(String body) {
         byte[] dcs = body.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
         KittyImages.Result r = images.showSixel(dcs, cx, cy, cellW, cellH);
+        refusals(r);
         if (!r.changed) return;
         if (r.moveCursor && r.lines > 0) {
             cx = 0;
@@ -2018,6 +2053,7 @@ public final class Term {
         apcBuf.setLength(0);
         state = GROUND;
         KittyImages.Result r = images.handle(body, cx, cy, cellW, cellH);
+        refusals(r);
         for (String resp : r.responses) {
             try {
                 childOut.write(("\u001b_" + resp + "\u001b\\").getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -2062,6 +2098,7 @@ public final class Term {
         } else if (s.startsWith("1337;File=")) {
             // iTerm2's inline image (B66): `chafa -f iterm` and `wezterm imgcat`
             KittyImages.Result r = images.iterm(s.substring(5), cx, cy, cellW, cellH, cols, rows);
+            refusals(r);
             if (r.changed) {
                 if (r.moveCursor) {
                     for (int i = 0; i < r.lines; i++) index();
