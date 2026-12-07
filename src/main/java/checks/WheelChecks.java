@@ -45,5 +45,33 @@ public final class WheelChecks {
         c.is("the answers are distinct", Wheel.HISTORY != Wheel.CHILD_MOUSE
                 && Wheel.CHILD_MOUSE != Wheel.CHILD_ARROWS
                 && Wheel.CHILD_ARROWS != Wheel.NOTHING);
+
+        // ---- how much one event is worth (`B100`, Rust `cee1ed4`)
+        // the numbers themselves, not the function against its own constant: a
+        // detent of 5 would otherwise pass every line below
+        c.is("the detent's factor is the D4's three: " + Wheel.DETENT_LINES,
+                Wheel.DETENT_LINES == 3.0);
+        c.is("and a finger's unit is four: " + Wheel.TOUCHPAD_LINES,
+                Wheel.TOUCHPAD_LINES == 4.0);
+        c.eq("a detent up pays three lines", Wheel.lines(1.0), Wheel.DETENT_LINES);
+        c.eq("and down the same", Wheel.lines(-1.0), -Wheel.DETENT_LINES);
+        c.eq("a finger's unit pays four, not three", Wheel.lines(0.5), 2.0);
+        c.is("so a finger's unit is worth more than a detent's: "
+                + Wheel.lines(0.25) + " vs " + Wheel.lines(1.0),
+                Wheel.lines(0.25) > 0.25 * Wheel.DETENT_LINES);
+        c.eq("a small travel still accumulates: two quarters of a unit",
+                Wheel.lines(0.25) + Wheel.lines(0.25), 2.0);
+        c.eq("a swipe of ten units crosses forty lines", Wheel.lines(10.0), 40.0);
+        c.eq("and a fraction of 1.0 is a finger, not a detent",
+                Wheel.lines(0.999), 0.999 * Wheel.TOUCHPAD_LINES);
+
+        // ---- one detent, not two (`B100`): the press and its release
+        c.is("a detent a millisecond after itself is its own twin",
+                Wheel.twin(1, 1, 1_000_000L));
+        c.is("the same for the other direction", Wheel.twin(-1, -1, 1_000_000L));
+        c.is("a second later it is a new click", !Wheel.twin(1, 1, 2_000_000_000L));
+        c.is("the opposite direction is never a twin", !Wheel.twin(-1, 1, 1_000_000L));
+        c.is("and neither is the first event of all",
+                !Wheel.twin(1, 0, 0L));
     }
 }

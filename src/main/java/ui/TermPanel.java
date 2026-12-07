@@ -1659,7 +1659,7 @@ public final class TermPanel extends JPanel implements KeyListener {
         if (p.built == 0) {
             p.canvas[0] = decodeImage(img); // the root frame is the image itself
             if (p.canvas[0] == null) {
-                refusePicture(img, 1, "the picture did not decode");
+                refusePicture(img, 1, img.format);
                 return null;
             }
             p.built = 1;
@@ -1668,8 +1668,10 @@ public final class TermPanel extends JPanel implements KeyListener {
             java.awt.image.BufferedImage c = compose(img, p, p.built + 1);
             if (c == null) {
                 // a frame whose bytes do not decode: the picture is refused once,
-                // and `lost()` keeps the next paint from decoding it again
-                refusePicture(img, p.built + 1, "a frame of the picture did not decode");
+                // and `lost()` keeps the next paint from decoding it again. The
+                // frame's own format is what the words name, since a PNG frame in
+                // a raw picture fails for the PNG's reason
+                refusePicture(img, p.built + 1, img.frames.get(p.built - 1).format);
                 break;
             }
             p.canvas[p.built++] = c;
@@ -1685,11 +1687,14 @@ public final class TermPanel extends JPanel implements KeyListener {
      * Says a picture could not be drawn, once per version and frame (`B99`, Rust
      * `fe49699`): without the notice a hole where the picture should be reads as
      * a broken terminal, and without the record the same broken bytes are decoded
-     * on every paint.
+     * on every paint. The words name the failure and not the id (`B100`): the id
+     * goes to the log, where the program's author looks for it.
      */
-    private void refusePicture(KittyImages.Image img, int frame, String why) {
+    private void refusePicture(KittyImages.Image img, int frame, int format) {
         if (!pictures.failed(img.id, img.version, frame)) return;
-        tell("Image refused", "image " + img.id + ": " + why, Toast.Sev.ERR);
+        String why = Pictures.undecoded(format);
+        debug.Log.ln("image id=" + img.id + " refused: " + why);
+        tell("Image refused", why, Toast.Sev.ERR);
     }
 
     /**
@@ -2279,7 +2284,9 @@ public final class TermPanel extends JPanel implements KeyListener {
         switch (Wheel.owner(term.inAltScreen(), term.mouseMode, e.isShiftDown(),
                 term.viewOff(), term.historySize())) {
             case Wheel.HISTORY -> {
-                double lines = Math.abs(raw) == 1.0 ? raw * 3.0 : raw;
+                // the detent's press and release are one notch, never two
+                if (Math.abs(raw) == 1.0 && twinOf(raw)) return;
+                double lines = Wheel.lines(raw);
                 scrollFrac += lines;
                 int n = (int) scrollFrac;
                 if (n != 0) {
@@ -2311,15 +2318,23 @@ public final class TermPanel extends JPanel implements KeyListener {
         }
     }
 
+    /**
+     * Is this detent the twin of the one just before it? The wheel's press and
+     * its release arrive ~1 ms apart and only one of them is a notch (`B100`).
+     */
+    private boolean twinOf(double raw) {
+        long now = System.nanoTime();
+        boolean repeated = Wheel.twin(raw > 0 ? 1 : -1, lastWheelDir, now - lastWheelNanos);
+        lastWheelNanos = now;
+        lastWheelDir = raw > 0 ? 1 : -1;
+        return repeated;
+    }
+
     /** One event is not one notch on a touchpad; a detent is, and X11 repeats it. */
     private int wheelNotches(double raw) {
         if (Math.abs(raw) == 1.0) {
-            long now = System.nanoTime();
             int dir = raw > 0 ? 1 : -1;
-            boolean repeated = lastWheelDir == dir && now - lastWheelNanos < 10_000_000L;
-            lastWheelNanos = now;
-            lastWheelDir = dir;
-            return repeated ? 0 : dir;
+            return twinOf(raw) ? 0 : dir;
         }
         if (wheelFrac * raw < 0) wheelFrac = 0;
         wheelFrac += raw;

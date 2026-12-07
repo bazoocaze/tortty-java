@@ -95,6 +95,7 @@ public final class Gate {
         theLinkUnderlineDoesNotOutliveTheKey();
         aPictureThatDoesNotDecodeIsRefusedOnce();
         aSingleTabHasNoBar();
+        thePointerLiftsTheChipItStandsOn();
 
         System.out.println(failures == 0
                 ? "render-check: " + checks + " checks, PASSED"
@@ -531,8 +532,11 @@ public final class Gate {
         eq("the selected card leans green",
                 img.getRGB(sel.x + 4, sel.y + 4) & 0xFFFFFF, 0x005900);
         java.awt.Rectangle other = p.getBoundsAt(1);
-        eq("the other card is the background",
-                img.getRGB(other.x + 4, other.y + 4) & 0xFFFFFF, 0x000000);
+        // `B100`: an inactive chip is not the bare background any more, it is the
+        // bar's face lifted one step toward the inactive ink
+        eq("the other card wears its own body, one step up from the bar",
+                img.getRGB(other.x + 4, other.y + 4) & 0xFFFFFF,
+                ui.Chrome.body(0x000000, false).getRGB() & 0xFFFFFF);
         is("the labels are light ink", lit(img, sel) > 30 && lit(img, other) > 30);
         eq("past the last tab is the background",
                 img.getRGB(img.getWidth() - 1, 10) & 0xFFFFFF, 0x000000);
@@ -540,6 +544,84 @@ public final class Gate {
                 img.getRGB(320, sel.y + sel.height + 1) & 0xFFFFFF, 0x000000);
         eq("the page is the background",
                 img.getRGB(320, 80) & 0xFFFFFF, 0x000000);
+    }
+
+    /**
+     * `B100` (Rust `acd767d`): the chip under the pointer lifts one more step,
+     * the selected one does not move, and the tint comes off when the pointer
+     * leaves. The rehearsal drives the strip the way the mouse does — with
+     * {@link ui.Chrome#tabHover} — because the tint is painted, not defaulted.
+     */
+    private static void thePointerLiftsTheChipItStandsOn() {
+        Chrome.dpi(96f);
+        Chrome.tabChrome(0x000000, 0xD6D6D6, 0x00FF00);
+        javax.swing.JTabbedPane p = new javax.swing.JTabbedPane();
+        Chrome.chromePane(p, 0x000000);
+        p.addTab("alpha", new javax.swing.JLabel());
+        p.addTab("beta", new javax.swing.JLabel());
+        // the app dresses the strip when a tab is born or the view moves
+        // (`Main.updateTitles`, `Main.activate`); the rehearsal does the same
+        ui.Chrome.tabInks(p, 0, 0xD6D6D6);
+        p.setSize(640, 90);
+        p.doLayout();
+        java.awt.Rectangle sel = p.getBoundsAt(0);
+        java.awt.Rectangle other = p.getBoundsAt(1);
+        int selBefore = pixelOf(p, sel.x + 4, sel.y + 4);
+        int plain = pixelOf(p, other.x + 4, other.y + 4);
+
+        ui.Chrome.tabHover(p, 1); // the pointer stands on the inactive chip
+        int lit = pixelOf(p, other.x + 4, other.y + 4);
+        eq("the chip under the pointer lifts one step", lit,
+                ui.Chrome.body(0x000000, true).getRGB() & 0xFFFFFF);
+        is("so it is lighter than it was: " + plain + " -> " + lit, lit != plain);
+        eq("and the chip beside it stays where it was", pixelOf(p, sel.x + 4, sel.y + 4), selBefore);
+
+        // the pointer standing on the **selected** chip: the tint is the inactive
+        // button's, so this one must not move — the answer the earlier line could
+        // not give, because it never put the pointer there
+        ui.Chrome.tabHover(p, 0);
+        eq("the selected chip does not move under the pointer",
+                pixelOf(p, sel.x + 4, sel.y + 4), selBefore);
+
+        ui.Chrome.tabHover(p, ui.Hover.NONE); // and off it again
+        eq("the tint comes back off", pixelOf(p, other.x + 4, other.y + 4), plain);
+
+        // Rust's ink (`acd767d`): the inactive label is the chrome's own grey,
+        // fixed, so the brightest pixel of the chip *is* that grey
+        eq("and the inactive label wears the chrome's grey, not the theme's",
+                brightest(p, other), 0x7F7F7F);
+    }
+
+    /**
+     * The lightest pixel inside a chip, past its border: the ink of its label.
+     * Metal's inactive border is a highlight a few pixels thick, brighter than
+     * any label, so the measurement starts inside it.
+     */
+    private static int brightest(javax.swing.JComponent c, java.awt.Rectangle r) {
+        BufferedImage img = new BufferedImage(c.getWidth(), c.getHeight(),
+                BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        c.paint(g);
+        g.dispose();
+        int best = 0, sum = -1;
+        for (int y = r.y + 6; y < r.y + r.height - 6; y++) {
+            for (int x = r.x + 6; x < r.x + r.width - 6; x++) {
+                int rgb = img.getRGB(x, y) & 0xFFFFFF;
+                int s = (rgb >> 16) + ((rgb >> 8) & 0xFF) + (rgb & 0xFF);
+                if (s > sum) { sum = s; best = rgb; }
+            }
+        }
+        return best;
+    }
+
+    /** What the strip looks like at one pixel, painted fresh each time. */
+    private static int pixelOf(javax.swing.JComponent c, int x, int y) {
+        BufferedImage img = new BufferedImage(c.getWidth(), c.getHeight(),
+                BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        c.paint(g);
+        g.dispose();
+        return img.getRGB(x, y) & 0xFFFFFF;
     }
 
     /**
@@ -1098,8 +1180,9 @@ public final class Gate {
 
         paint(p, t);
         eq("a picture that does not decode is said once", said.size(), 1);
-        is("and the words name the picture and the reason: " + said,
-                !said.isEmpty() && said.get(0).startsWith("Image refused: image 5:"));
+        is("and the words name the failure, not the id: " + said,
+                !said.isEmpty() && said.get(0).equals(
+                        "Image refused: the picture did not decode (broken PNG)"));
         is("and it is an error, not a warning",
                 !shades.isEmpty() && shades.get(0) == ui.Toast.Sev.ERR);
 
@@ -1112,6 +1195,15 @@ public final class Gate {
                 + java.util.Base64.getEncoder().encodeToString(broken) + E + "\\");
         paint(p, t);
         eq("a picture sent again is tried again, and refused again", said.size(), 2);
+
+        // fifty broken pictures are one box and not fifty (`B100`, Rust `10d7fad`):
+        // the id stays out of the words, so the toast counts the burst with `×N`
+        feed(t, E + "_Ga=T,f=100,i=7;"
+                + java.util.Base64.getEncoder().encodeToString(broken) + E + "\\");
+        paint(p, t);
+        eq("another picture breaking the same way is said", said.size(), 3);
+        is("in the very same words, so one box counts both: " + said,
+                said.size() == 3 && said.get(2).equals(said.get(0)));
 
         // a good picture keeps drawing when a frame further on is broken: frames
         // are composed when the animation reaches them, not on the first paint

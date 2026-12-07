@@ -17,6 +17,8 @@ import platform.Platforms;
 import ui.Attention;
 import ui.Cards;
 import ui.Chrome;
+import ui.Hover;
+import ui.Wheel;
 import ui.Progress;
 import ui.Toast;
 import javax.swing.JMenuItem;
@@ -202,7 +204,7 @@ public final class Main {
         double barFrac;
         long barWheelNanos;
         int barWheelDir;
-        /** Set while the pane is rebuilt in a new order, so `tabSelected` waits. */
+        /** Set while the pane is rearranged or reselected by us, so `tabSelected` waits. */
         boolean reordering;
 
         Tab activeTab() {
@@ -613,6 +615,16 @@ public final class Main {
                     // the release, so both edges ask)
                     if (e.isPopupTrigger()) barMenu(w, e);
                 }
+
+                // the chip under the pointer lifts one step, and only the
+                // crossing of a button asks for a frame (`B100`, Rust `acd767d`)
+                @Override public void mouseMoved(MouseEvent e) {
+                    ui.Chrome.tabHover(w.pane, tabAt(w, e.getX(), e.getY()));
+                }
+
+                @Override public void mouseExited(MouseEvent e) {
+                    ui.Chrome.tabHover(w.pane, Hover.NONE);
+                }
             };
             w.pane.addMouseListener(drag);
             w.pane.addMouseMotionListener(drag);
@@ -711,7 +723,7 @@ public final class Main {
             if (Math.abs(raw) == 1.0) {
                 long now = System.nanoTime();
                 int dir = raw > 0 ? 1 : -1;
-                boolean repeated = w.barWheelDir == dir && now - w.barWheelNanos < 10_000_000L;
+                boolean repeated = Wheel.twin(dir, w.barWheelDir, now - w.barWheelNanos);
                 w.barWheelNanos = now;
                 w.barWheelDir = dir;
                 return repeated ? 0 : dir;
@@ -734,6 +746,7 @@ public final class Main {
             if (i == d) return;
             Tab t = w.tabs.remove(i);
             w.tabs.add(d, t);
+            Chrome.tabHover(w.pane, Hover.NONE); // rebuilt below: the tint would land on a stranger
             w.reordering = true;
             try {
                 // `while`, not `for k < getTabCount()`: the count shrinks as the
@@ -785,6 +798,7 @@ public final class Main {
          * so a new workspace opens where the old one was (`B21`).
          */
         private void newWorkspace(String cwd, boolean first) {
+            if (side != null) side.forgetHover();
             Workspace w = addWorkspace();
             ws = workspaces.size() - 1;
             showWorkspace();
@@ -1081,6 +1095,7 @@ public final class Main {
         /** Closes a workspace and every pty it owns. */
         private void closeWorkspace(int i) {
             if (i < 0 || i >= workspaces.size()) return;
+            if (side != null) side.forgetHover();
             Workspace w = workspaces.get(i);
             for (Tab t : w.tabs) {
                 t.closed = true;
@@ -1105,6 +1120,7 @@ public final class Main {
         private void dropEmptyWorkspace(Workspace w) {
             int i = workspaces.indexOf(w);
             if (i < 0) return;
+            if (side != null) side.forgetHover();
             host.remove(w.pane);
             workspaces.remove(i);
             if (workspaces.isEmpty()) {
@@ -1145,6 +1161,8 @@ public final class Main {
             private int dragFrom = -1;
             private int dragY0;
             private boolean dragging;
+            /** The card the pointer stands on (`B100`), or {@link ui.Hover#NONE}. */
+            private int hover = Hover.NONE;
             private final javax.swing.Timer walk =
                     new javax.swing.Timer(500, e -> walkDrag());
             // the geometry follows the fonts: the size is in points at the
@@ -1199,6 +1217,17 @@ public final class Main {
                     }
                 });
                 addMouseMotionListener(new MouseAdapter() {
+                    @Override public void mouseMoved(MouseEvent e) {
+                        // the card under the pointer lifts one step, and only the
+                        // crossing of a card asks for a frame (`B100`, Rust
+                        // `acd767d`): motion inside one card is the same shade
+                        int i = rowAt(e.getY());
+                        if (Hover.draws(hover, i)) {
+                            hover = i;
+                            repaint();
+                        }
+                    }
+
                     @Override public void mouseDragged(MouseEvent e) {
                         if (dragFrom < 0) return;
                         if (!dragging) {
@@ -1223,6 +1252,14 @@ public final class Main {
                         dragging = false;
                         walk.stop();
                     }
+
+                    // the exit is a mouse listener's event, not a motion one:
+                    // declared on the motion adapter above it would never fire
+                    @Override public void mouseExited(MouseEvent e) {
+                        if (hover == Hover.NONE) return;
+                        hover = Hover.NONE;
+                        repaint();
+                    }
                 });
                 // a taller window fits more cards: the offset has to come back
                 // inside the list, or the column would end in blank space
@@ -1244,7 +1281,13 @@ public final class Main {
                 addMouseWheelListener(e -> {
                     double raw = -e.getPreciseWheelRotation();
                     int n = sideNotches(raw);
-                    if (n != 0) scrollSide(-n);
+                    if (n != 0) {
+                        scrollSide(-n);
+                        // the cards moved under the pointer: a tint left on the
+                        // row they used to be is a tint on a workspace the pointer
+                        // is not over (`B100`)
+                        forgetHover();
+                    }
                 });
             }
 
@@ -1258,11 +1301,18 @@ public final class Main {
 
             private int maxScroll() { return Math.max(0, contentRows() - visibleRows()); }
 
+            /** Drops the tint: the row under the pointer is not the card it was. */
+            private void forgetHover() {
+                if (hover == Hover.NONE) return;
+                hover = Hover.NONE;
+                repaint();
+            }
+
             private int sideNotches(double raw) {
                 if (Math.abs(raw) == 1.0) {
                     long now = System.nanoTime();
                     int dir = raw > 0 ? 1 : -1;
-                    boolean repeated = sideWheelDir == dir && now - sideWheelNanos < 10_000_000L;
+                    boolean repeated = Wheel.twin(dir, sideWheelDir, now - sideWheelNanos);
                     sideWheelNanos = now;
                     sideWheelDir = dir;
                     return repeated ? 0 : dir;
@@ -1381,7 +1431,10 @@ public final class Main {
                 // did not follow `background`/`foreground`
                 Color bg = new Color(theme.bg);
                 Color fg = new Color(theme.fg);
-                Color muted = Chrome.mix(fg, bg, 0.45f);
+                // the chrome's own grey, fixed (`B100`, Rust `acd767d`): a muted
+                // blend of the palette moved with the theme, and the buttons of the
+                // chrome are not the terminal's text
+                Color muted = new Color(Chrome.INK_INACTIVE);
                 Color chip = Chrome.selectedCard(theme.bg, theme.palette[2]);
                 g.setColor(bg);
                 g.fillRect(0, 0, getWidth(), getHeight());
@@ -1414,6 +1467,11 @@ public final class Main {
                         // bright half of the palette keeps the mark readable
                         g.setColor(new Color(theme.palette[12]));
                         g.fillRect(0, y, 3, row);
+                    } else {
+                        // the card's own body, one step up from the column and one
+                        // more under the pointer (`B100`, Rust `acd767d`)
+                        g.setColor(Chrome.body(theme.bg, i == hover));
+                        g.fillRect(0, y, getWidth(), row);
                     }
                     g.setFont(bold);
                     g.setColor(sel ? fg : muted);
@@ -1691,13 +1749,24 @@ public final class Main {
         }
 
         private void activate(final Tab t) {
+            activate(t, true);
+        }
+
+        /**
+         * Brings {@code t} into focus, acknowledging what it holds when the view
+         * really landed on it: {@code visit} is false in the one path that moves
+         * the view without the eye following (`B100`, Rust `2fd9d77`).
+         */
+        private void activate(final Tab t, boolean visit) {
             if (t == null) return;
-            ack(t);
+            if (visit) ack(t);
             if (t.panel.isShowing()) sizeTab(t);
             t.panel.requestFocusInWindow();
             t.panel.requestFullRepaint();
             syncSide();
             syncFrameTitle();
+            Workspace w = workspaceOf(t);
+            if (w != null) Chrome.tabInks(w.pane, w.pane.getSelectedIndex(), theme.fg);
         }
 
         private void markBadge(Tab t) {
@@ -1807,6 +1876,9 @@ public final class Main {
                 String label = w.tabs.get(i).label(cfg.progressShow);
                 if (!label.equals(w.pane.getTitleAt(i))) w.pane.setTitleAt(i, label);
             }
+            // the tab in front wears the theme's ink and the rest the chrome's
+            // grey: the strip is a row of buttons, not the child's output (`B100`)
+            Chrome.tabInks(w.pane, w.pane.getSelectedIndex(), theme.fg);
         }
 
         /** Keeps the cwd of every tab fresh, so the title follows `cd`. */
@@ -1872,26 +1944,46 @@ public final class Main {
                 t.temp = null;
             }
             Tab back = t.returnTo;
+            // the tab in front **before** the removal: closing a neighbour may
+            // leave the view where it was, and a view that did not move is not a
+            // visit — acknowledging there would clear a badge nobody looked at
+            // (`B100`, Rust `2fd9d77`)
+            Tab before = w.activeTab();
             w.active = -1;
             w.tabs.remove(i);
-            w.pane.remove(t.panel);
+            // the pane is rearranged behind a guard: **both** the removal and the
+            // reselection fire `tabSelected`, and a removal before the front tab
+            // shifts its index, so the pane alone would land on a neighbour and
+            // acknowledge whatever it found there (`B100`)
+            Chrome.tabHover(w.pane, Hover.NONE); // the chips moved under the pointer
+            w.reordering = true;
+            try {
+                w.pane.remove(t.panel);
+                if (!w.tabs.isEmpty()) {
+                    // a viewer hands the view back to where it came from (`B95`),
+                    // and otherwise the tab in front stays in front: closing a
+                    // neighbour is not a reason for the eye to move. Only closing
+                    // the front tab hands the view to the neighbour that took its
+                    // place (`B100`, Rust `2fd9d77`)
+                    int sel = back != null ? w.tabs.indexOf(back) : -1;
+                    if (sel < 0 && before != null && before != t) sel = w.tabs.indexOf(before);
+                    if (sel < 0) sel = Math.min(i, w.tabs.size() - 1);
+                    w.pane.setSelectedIndex(sel);
+                    w.active = sel;
+                }
+            } finally {
+                w.reordering = false;
+            }
             if (w.tabs.isEmpty()) {
                 dropEmptyWorkspace(w);
                 return;
             }
-            // a viewer hands the view back to where it came from (`B95`) — and the
-            // pane is told, because the pane is what shows: `w.active` alone left
-            // the view on whichever neighbour the removal happened to select
-            int sel = back != null ? w.tabs.indexOf(back) : -1;
-            if (sel < 0) sel = Math.min(i, w.tabs.size() - 1);
-            w.pane.setSelectedIndex(sel);
-            w.active = sel;
             syncSide();
             if (w != front()) {
                 updateTitles(w);
                 return;
             }
-            activate(w.activeTab());
+            activate(w.activeTab(), w.activeTab() != before);
         }
 
         /** Drops the tabs whose child is gone (a dead shell closes its tab). */
@@ -2508,6 +2600,9 @@ public final class Main {
                     Workspace w = front();
                     m.put("tabs", w == null ? 0 : w.tabs.size());
                     m.put("active", w == null ? -1 : w.active);
+                    java.util.List<Boolean> badges = new java.util.ArrayList<>();
+                    if (w != null) for (Tab tab : w.tabs) badges.add(tab.badge);
+                    m.put("tab_badges", badges);
                     java.util.List<String> labels = new java.util.ArrayList<>();
                     if (w != null) for (Tab tab : w.tabs) labels.add(tab.label(cfg.progressShow));
                     m.put("titles", labels);

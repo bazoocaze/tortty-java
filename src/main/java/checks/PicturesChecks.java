@@ -31,6 +31,7 @@ public final class PicturesChecks {
         thePixelCapIsAnsweredOnTheWire(c);
         aRefusalWithNoWireIsSaidToTheOwner(c);
         theCeilingsAreOneNumber(c);
+        theWordsNameTheFailure(c);
     }
 
     /**
@@ -145,6 +146,35 @@ public final class PicturesChecks {
         Term t = new Term(20, 6);
         Check.feed(t, E + "P0;0;0q#1;2;100;0;0!4~" + E + "\\");
         return t.takeRefused().isEmpty() && !t.images.paintOrder().isEmpty();
+    }
+
+    /**
+     * `B100` (Rust `10d7fad`): the notice names the failure, never the id. The id
+     * is what makes fifty broken pictures fifty boxes — each text different, so
+     * the toast's `×N` never collapses them — and it says nothing the owner can
+     * act on. One text per class of failure is the whole rule.
+     */
+    private static void theWordsNameTheFailure(Check c) {
+        c.eq("a broken PNG says so, and nothing else", Pictures.undecoded(KittyImages.FMT_PNG),
+                "the picture did not decode (broken PNG)");
+        c.eq("a sixel says its own reason", Pictures.undecoded(KittyImages.FMT_SIXEL),
+                "the picture did not decode (a sixel whose walk does not finish)");
+        c.eq("and the alpha form is the same picture",
+                Pictures.undecoded(KittyImages.FMT_SIXEL_ALPHA),
+                Pictures.undecoded(KittyImages.FMT_SIXEL));
+        c.eq("raw bytes that do not fill their size say so",
+                Pictures.undecoded(KittyImages.FMT_RGBA),
+                "the picture did not decode (raw data shorter than its size)");
+        // three classes of failure, three texts: a regression that made them one
+        // would be invisible to the equality above, and `×N` would then count a
+        // sixel and a broken PNG as the same news
+        String png = Pictures.undecoded(KittyImages.FMT_PNG);
+        String sixel = Pictures.undecoded(KittyImages.FMT_SIXEL);
+        String raw = Pictures.undecoded(KittyImages.FMT_RGBA);
+        c.is("each class of failure keeps its own words: " + png + " | " + sixel + " | " + raw,
+                !png.equals(sixel) && !sixel.equals(raw) && !png.equals(raw));
+        c.is("and the words carry no number that would make them differ",
+                !Pictures.undecoded(KittyImages.FMT_PNG).matches(".*\\d.*"));
     }
 
     /** One ceiling for every protocol, and the tests keep it from drifting. */

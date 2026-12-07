@@ -19,6 +19,10 @@ package ui;
  *   <li>otherwise it is the child's, if it asked, and nobody's if it did not.</li>
  * </ul>
  *
+ * <p>How much of the history one event is worth is the other half of the rule
+ * ({@link #lines}): a detent pays {@link #DETENT_LINES} and a finger pays
+ * {@link #TOUCHPAD_LINES} per unit of travel.
+ *
  * <p>A thumb that cannot move is worse than none, so the scrollbar follows the
  * same first rule: on the alternate screen there is nothing to point at.
  */
@@ -40,5 +44,47 @@ public final class Wheel {
         if (alt) return mouseMode == 0 ? CHILD_ARROWS : CHILD_MOUSE;
         if (history > 0 && (mouseMode == 0 || shift || viewOff > 0)) return HISTORY;
         return mouseMode == 0 ? NOTHING : CHILD_MOUSE;
+    }
+
+    /**
+     * Lines of history a wheel detent is worth — the D4's factor, which also
+     * matches xterm. A detent reaches the app twice, press and release ~1 ms
+     * apart, and the caller drops the second ({@link #twin}): a real wheel click
+     * that paid both was six lines, which is Rust's own finding (`B86`).
+     */
+    public static final double DETENT_LINES = 3.0;
+
+    /**
+     * Lines of history one unit of <b>touchpad</b> travel is worth (`B100`, Rust
+     * `cee1ed4`): a finger reports fractions of a unit, never the exact ±1 of a
+     * detent, and a swipe has to cross the grid the way it crosses a page. The
+     * owner measured the family band at 150–250 lines per swipe with 3 and 4
+     * inside it; 4 is the one that felt right. Because the caller accumulates in
+     * lines, a small movement still reaches one line.
+     */
+    public static final double TOUCHPAD_LINES = 4.0;
+
+    /** How close two events must be to be one detent's press and release. */
+    public static final long TWIN_NANOS = 10_000_000L;
+
+    /**
+     * Is this event the twin of the one just before it? A detent arrives as a
+     * press and a release in the same direction, ~1 ms apart, and every path that
+     * counts notches has to see one — the child's arrows, the strip's cycle, the
+     * column's walk and the history alike. X11 on JDK 21 answered one event per
+     * click to the history when this was measured, so the guard costs nothing
+     * there and still saves the double where the twin does arrive.
+     */
+    public static boolean twin(int dir, int lastDir, long sinceNanos) {
+        return dir == lastDir && sinceNanos < TWIN_NANOS;
+    }
+
+    /**
+     * Lines of history one wheel event is worth, before the caller's whole-line
+     * rounding. An exact ±1 is the detent — X11 turns the wheel's buttons into
+     * exactly that, and a touchpad never lands there.
+     */
+    public static double lines(double raw) {
+        return Math.abs(raw) == 1.0 ? raw * DETENT_LINES : raw * TOUCHPAD_LINES;
     }
 }

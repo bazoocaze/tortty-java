@@ -59,4 +59,23 @@ public final class Pictures {
     public int size() {
         return bad.size();
     }
+
+    /**
+     * Why a picture did not become pixels, in the terms the owner can act on
+     * (`B100`, Rust `10d7fad`): the format is that term, and the id is not — the
+     * id names the picture for the program that sent it, so it says nothing the
+     * person in front of the screen can use. One text per class of failure also
+     * means one box per class: fifty broken pictures with fifty ids would
+     * otherwise be fifty boxes, since the toast tells identical words apart by
+     * their text and collapses the rest into `×N`.
+     */
+    public static String undecoded(int format) {
+        String what = switch (format) {
+            case term.KittyImages.FMT_PNG -> "broken PNG";
+            case term.KittyImages.FMT_SIXEL, term.KittyImages.FMT_SIXEL_ALPHA ->
+                    "a sixel whose walk does not finish";
+            default -> "raw data shorter than its size";
+        };
+        return "the picture did not decode (" + what + ")";
+    }
 }

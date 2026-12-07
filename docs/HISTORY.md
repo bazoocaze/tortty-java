@@ -2683,3 +2683,44 @@ TIFF had already been decoded; and an `OSC 1337` of unreadable size said nothing
 The pointer rule moved into `ui/Click`, a pure predicate with its own checks —
 Rust's table plus the case Java has and Rust does not, a child that never asked
 for the mouse.
+
+## 2026-12-07 — the pointer's shade, and the visit that is not a landing
+
+**Context.** Four of the five small Rust-parity items the owner picked, none of
+them a protocol: a notice that could not count a burst, a view that acknowledged
+what nobody looked at, a finger that paid the wheel's factor, and a chrome that
+said nothing to the pointer.
+
+**Activities.**
+
+- The refusal notice names the failure, not the id (Rust `10d7fad`): one text per
+  class, so fifty broken pictures are one box with `×N`, and the id goes to the
+  log. `Pictures.undecoded` holds the words.
+- A landing is a visit (Rust `2fd9d77`). `closeTab` keeps the front tab in front
+  when a neighbour goes, and acknowledges only a view that really moved; the
+  removal and the reselection both run behind `reordering`, because
+  `pane.remove` fires `tabSelected` on its own and acknowledged the neighbour.
+- A touchpad unit pays four lines, a detent three (Rust `cee1ed4`), in
+  `Wheel.lines`; the detent's 3 lines were measured live, the touchpad by checks.
+- Hover (Rust `acd767d`): an inactive tab or card wears a body 14% toward
+  `#7f7f7f`, one step more under the pointer, and `ui/Hover.draws` asks for a
+  frame only on a crossing.
+
+**Review.** A sub-agent read the batch against the four Rust commits and found
+three things, all fixed here: the history path was the one wheel path without the
+detent's twin drop (`Wheel.twin` now holds the rule for all four); the ink of an
+inactive tab and card was still the theme's foreground, where Rust's commit fixed
+it at `#7f7f7f` — the more visible half of that port, and the one a pixel of the
+strip reads now; and a tint survived the buttons changing shape, so a closed or
+dragged tab, or a scrolled card list, left it on a stranger (Java's own guard: the
+ruling needs no index). Three checks that could not fail were rewritten — the
+selected chip is now measured with the pointer on it, a detent's three lines are
+asserted as a number, and the three failure texts must differ from each other.
+
+**Result.** Live on Xvfb: the bell on an unfocused front tab badged it and the
+card asked; the neighbour's child left, the tab closed, the view stayed and the
+badge survived — before, it landed on the neighbour and cleared. Both broken
+pictures logged `id=5`/`id=6 refused: the picture did not decode (broken PNG)`
+with identical boxes. Tab and card bodies read `#121212` → `#212121` under the
+pointer and back, an inactive label reads `#7f7f7f` (`#d6d6d6` in front), and one
+detent still pays three lines. Gate: selftest 2200, render-check 157.

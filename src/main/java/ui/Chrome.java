@@ -206,6 +206,30 @@ public final class Chrome {
     private static final float DIVIDER_MIX = 0.20f;
 
     /**
+     * The inactive button's ink (`B100`, Rust `acd767d`): its own grey, not a
+     * palette slot. The chrome does not follow the terminal palette, so a theme
+     * or `bold_as_bright` moving a slot must not move the labels with it. Rust
+     * took its old `color8` out here; Java never read a slot for the label — it
+     * takes `foreground` — so only the body's second colour comes from here.
+     */
+    public static final int INK_INACTIVE = 0x7f7f7f;
+
+    /** One step of a button's body, the share Rust measured (14%). */
+    private static final float BODY_MIX = 0.14f;
+
+    /**
+     * The body of an inactive tab or card (`B100`, Rust `acd767d`): the bar's
+     * face one step toward the inactive ink, and one more step while the pointer
+     * stands on it. Two steps of the same mix, so the hover is the same lift
+     * whichever button it happens to and the palette never enters the sum.
+     */
+    public static Color body(int bg, boolean hover) {
+        Color ink = new Color(INK_INACTIVE);
+        Color b = mix(new Color(bg), ink, BODY_MIX);
+        return hover ? mix(b, ink, BODY_MIX) : b;
+    }
+
+    /**
      * The bar the hand drags between the workspace column and the grid, in the
      * theme's grey instead of the desktop's.
      *
@@ -280,6 +304,8 @@ public final class Chrome {
     private static final class TabChrome extends javax.swing.plaf.metal.MetalTabbedPaneUI {
         /** Where the bar of each tab comes from: null when nothing reports. */
         private java.util.function.IntFunction<Bar> progress;
+        /** The tab the pointer stands on (`B100`), or {@link Hover#NONE}. */
+        private int hovered = Hover.NONE;
 
         /**
          * The bar of one tab goes on with its background, inside the chip: after
@@ -289,7 +315,15 @@ public final class Chrome {
          */
         @Override protected void paintTabBackground(java.awt.Graphics g, int tabPlacement,
                 int tabIndex, int x, int y, int w, int h, boolean isSelected) {
-            super.paintTabBackground(g, tabPlacement, tabIndex, x, y, w, h, isSelected);
+            if (isSelected) {
+                super.paintTabBackground(g, tabPlacement, tabIndex, x, y, w, h, true);
+            } else {
+                // the inactive chip is flat: the bar's face lifted one step, and
+                // one more under the pointer — Metal's gradient beside a flat
+                // grid was light the chrome never needed (`B100`)
+                g.setColor(body(tabPane.getBackground().getRGB(), tabIndex == hovered));
+                g.fillRect(x, y, w, h);
+            }
             if (progress == null) return;
             Bar b = progress.apply(tabIndex);
             if (b == null) return;
@@ -380,6 +414,37 @@ public final class Chrome {
      */
     public static int tabAreaHeight(JTabbedPane pane) {
         return pane.getUI() instanceof TabChrome tc ? tc.areaHeight() : -1;
+    }
+
+    /**
+     * Tells a strip which tab the pointer stands on (`B100`), and repaints only
+     * when that answer crosses a button: motion inside one chip is the same tint.
+     */
+    public static void tabHover(JTabbedPane pane, int i) {
+        if (!(pane.getUI() instanceof TabChrome tc)) return;
+        if (!Hover.draws(tc.hovered, i)) return;
+        tc.hovered = i;
+        // the strip's own rows, not the pane: the child's grid lives in the same
+        // pane and a crossing has nothing to say to it
+        int rows = tc.areaHeight();
+        if (rows > 0) pane.repaint(0, 0, pane.getWidth(), rows);
+        else pane.repaint();
+    }
+
+    /**
+     * The ink of every tab (`B100`, Rust `acd767d`): the tab in front wears the
+     * theme's own colour, the others the chrome's grey. Rust fixed the inactive
+     * label at its own `#7f7f7f` for the reason it fixed the body — the chrome
+     * is not the terminal, so a theme or `bold_as_bright` moving a palette slot
+     * must not move the labels of the buttons with it.
+     */
+    public static void tabInks(JTabbedPane pane, int selected, int fg) {
+        java.awt.Color front = new java.awt.Color(fg & 0xFFFFFF);
+        java.awt.Color rest = new java.awt.Color(INK_INACTIVE);
+        for (int i = 0; i < pane.getTabCount(); i++) {
+            java.awt.Color ink = i == selected ? front : rest;
+            if (!ink.equals(pane.getForegroundAt(i))) pane.setForegroundAt(i, ink);
+        }
     }
 
     /**

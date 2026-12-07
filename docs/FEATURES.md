@@ -145,7 +145,12 @@ Features implemented in the Java version of TorTTY.
   iTerm2 TIFF, which is measured after the decode; every other path is refused
   before a byte is allocated.
   A picture the screen layer cannot decode is a hole in the grid, so it is refused
-  **once, with a notice**: `Image refused — image N: the picture did not decode`,
+  **once, with a notice**: `Image refused — the picture did not decode (broken
+  PNG)`. The words name the **failure** and not the id (`B100`, Rust `10d7fad`):
+  the id names the picture for the program that sent it, so fifty broken pictures
+  carried fifty different texts and the toast's `×N` never counted them — one
+  class of failure is one box now, and the id goes to the debug log instead
+  (`image id=7 refused: …`),
   under the version it was sent with, and that version is not decoded again on the
   next paint (the animation timer would pay for it sixty times a second). A resend
   is a new version, and the only thing that earns another try. Only the frames the
@@ -413,7 +418,13 @@ Features implemented in the Java version of TorTTY.
   because no protocol has a wheel release). The wheel reads history when the
   child is not tracking the mouse (or with Shift); a detent and a touchpad
   fraction are distinguished, and the fraction accumulates until it completes
-  a notch. On the **alternate screen** the wheel is never history: it belongs to
+  a notch. They are worth different travels (`B100`, Rust `cee1ed4`): a detent pays
+  **3 lines** — the D4's factor — and a touchpad unit pays **4**, because a finger
+  reports fractions of a unit and a swipe has to cross the grid the way it crosses
+  a page. Both are counted in lines before the rounding, so a small movement
+  still reaches one. A detent reaches the app twice, press and release a
+  millisecond apart, and every path that counts notches drops the twin
+  (`Wheel.twin`) — a real wheel click that paid both was six lines (`B100`). On the **alternate screen** the wheel is never history: it belongs to
   the program, and a program that tracks nothing gets one arrow key per notch
   instead of a dead gesture — the scrollbar is not drawn there at all (`B94`).
 - Links come in two kinds. A cell can **state** one with `OSC 8`, and most
@@ -663,6 +674,10 @@ place a launch from a desktop icon can show anything.
   badge: a dot before the tab's name and a yellow dot on the workspace card,
   either one until it is looked at — the tab when it is selected, the card when its
   workspace is entered, and both the moment the window comes back into focus. A
+  **landing is a visit and a still view is not** (`B100`, Rust `2fd9d77`): closing
+  the tab in front hands the view to its neighbour and acknowledges it, while
+  closing a neighbour leaves the front tab where it was and acknowledges nothing —
+  the mark waits for the eye and not for the pane. A
   visual `bell` in the tab in front just fades the mark;
   an audible one is a beep **wherever the tab is** — a sound is not a call, so
   presence has nothing to say about it, which is the Rust version's own rule. The
@@ -900,6 +915,21 @@ what the hot reload watches.
   after the tag it installs from the real release into a throwaway HOME.
   `dist/install.sh` is the stable URL — it carries no version and asks
   `/releases/latest`. Windows and macOS get the jar, run with their own Java.
+- The **pointer** speaks to the chrome without a press (`B100`, Rust `acd767d`):
+  an inactive tab or card wears a body of its own — the bar's face pulled 14% of the
+  way to the chrome's grey `#7f7f7f` — and the one under the pointer wears one more
+  step of the same mix. The **label** goes with it: an inactive tab or card is
+  written in that same grey, fixed, not in the theme's foreground, so a chip beside
+  the one in front reads as a button and not as a second page of output; the tab in
+  front keeps the theme's ink. A frame is asked for on a **crossing** and never on
+  motion: moving inside one button is the same tint, so the rule (`ui/Hover`) is a
+  pure predicate with its own checks, and the frame is the strip's own rows, not the
+  pane. The selected chip does not move under the pointer. Because the two steps are
+  a mix with a fixed grey, a background at or past `#7f7f7f` shrinks them to nothing
+  — Rust's own mix has that edge, and a light theme is one config key away. A tint
+  is dropped when the buttons change shape — a tab closed or dragged, a card list
+  scrolled — because the index it remembers then names a button the pointer is not
+  over.
 - Window chrome follows the palette: the tab strip, the workspace cards, the
   context menu, the dialog fonts, the tooltip's size — and the 6 px bar that the
   hand drags between the column and the grid. That bar was the last piece of
