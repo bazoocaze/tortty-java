@@ -46,6 +46,7 @@ public final class Suites {
         l.add(new Area("find", FindChecks::run));
         l.add(new Area("pty", PtyChecks::run));
         l.add(new Area("platform", PlatformChecks::run));
+        l.add(new Area("icons", IconChecks::run));
         return l;
     }
 

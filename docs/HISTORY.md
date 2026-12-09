@@ -2724,3 +2724,50 @@ pictures logged `id=5`/`id=6 refused: the picture did not decode (broken PNG)`
 with identical boxes. Tab and card bodies read `#121212` → `#212121` under the
 pointer and back, an inactive label reads `#7f7f7f` (`#d6d6d6` in front), and one
 detent still pays three lines. Gate: selftest 2200, render-check 157.
+
+## 2026-12-08 — the icon the app carries
+
+**Context.** Every desktop used the stock `utilities-terminal` glyph: the
+application entry named it and the window named nothing, so the dock, the menu
+and the alt-tab switcher all showed a generic terminal. The drawing itself had
+been made earlier and set aside — a window with a coffee cup in it, caffè, Java —
+and it came back as the answer to the open question of how the Java version
+should look.
+
+**What was done.** `ui/Icons` holds the set: the vector drawing in the jar
+(`/icon/tortty-java.svg`) and the rasters cut from it at 16, 24, 32, 48, 64, 128
+and 256 px. `Main` hands the rasters to the toolkit with `setIconImages`, and a
+new `--icon DIR` answers from the jar and leaves without a window, so the
+installers lay the same drawing in the user's icon theme
+(`hicolor/{scalable,NNxNN}/apps/tortty-java{,.png}`) and both entries say
+`Icon=tortty-java` instead of the stock glyph. One copy of the drawing, in the
+jar: nothing in the tree can drift from it. `gtk-update-icon-cache` runs when it
+exists, because a theme gains a new name only when the cache hears about it.
+
+**The size of it.** The drawing was then retuned to fill the box: the frame runs
+0.5..63.5 of 64 with a 12.5-unit title, and the traced cup is scaled as a group
+into a 38-unit square centred at (40,38) — the only scaled element, so the dots
+stay round and the strokes keep their width. Measured with GdkPixbuf, the engine
+the desktop uses: at 128 px the ink spans 126 × 126 px, **98.4% on both axes**;
+at 64 and 32 the rounding of that half-unit margin reaches 100%. The rasters are
+now cut by GdkPixbuf too, so what the window draws is what the menu shows.
+
+**Two wrong turns, measured and withdrawn.** A first look at the render claimed
+the cup touched the window's frame and that the traced layers were jagged. Both
+were wrong, and the numbers say so: the cup's red ends at x=57.9 where the
+frame's inner face is at 61, and the trace is 41 Bézier curves, so at 2000 px the
+contour is smooth — what looked like steps at 256 px was the antialiasing of thin
+features. What the drawing really does die at is 16 px, where the three dots and
+the prompt bar collapse; that was already true of the earlier version and is
+accepted, since the vector is there for whoever asks for a bigger size.
+
+**Result.** `--icon /tmp/x` writes eight files (the drawing and seven rasters) in
+under 100 ms — the JVM start, not the writing; the jar carries them under `icon/`; both installers pass `sh -n`. Gate:
+lint clean, platform seam holds, selftest 2275 checks (new `icons` area: the
+drawing starts with the `svg` tag and has no byte-order mark — the 256 bytes GTK
+sniffs —, one group only, no base64 and no `xlink`; each raster exists, decodes,
+is square in the size its name claims, has clear corners and real ink; the
+window's list is ordered smallest first; and `--icon` writes byte-for-byte what
+the jar holds). `tools/install-check.sh` now asserts the rehearsal's icon too:
+the released entry names `tortty-java` and the theme really holds the drawing and
+its rasters.

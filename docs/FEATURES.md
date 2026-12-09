@@ -363,6 +363,18 @@ Features implemented in the Java version of TorTTY.
   `exec -a`, which is what `ps -f` and `htop` show. The application entry carries
   `StartupWMClass=Main`, so the panel groups the window (`WM_CLASS` comes from the
   main class of a Swing app) instead of showing a second icon.
+- The **icon** is ours: a window with a coffee cup in it — caffè, Java — drawn as
+  vector (`ui/Icons`, `/icon/tortty-java.svg` in the jar) with rasters cut from it
+  at 16, 24, 32, 48, 64, 128 and 256 px. The drawing fills ~98% of the box
+  (the frame runs 0.5..63.5 of 64), because a taskbar reserves a square and
+  shrinks whatever it is given: a margin reads as a smaller icon. Only the traced
+  cup is a scaled group, so the dots stay round and the strokes keep their width. The window hands the rasters to the
+  toolkit (`setIconImages`, so the taskbar and the alt-tab switcher show it), and
+  both installers lay the whole set in the user's icon theme
+  (`hicolor/scalable/apps/tortty-java.svg` plus `NNxNN/apps/tortty-java.png`),
+  which is what `Icon=tortty-java` in the application entry names. There is one
+  copy of the drawing, in the jar: `--icon DIR` writes the flat set, so an
+  installer never keeps a second one that can go stale.
 
 ## UI / input
 
@@ -873,7 +885,9 @@ what the hot reload watches.
   `--cols`, `--rows`, `--no-state`, `--quit-after SECS` (closes by itself, through
   the same exit as the close button, so the state and the snapshots are written),
   `-V`/`--version` (prints `tortty-java <version>` from the jar manifest and
-  leaves without a window) and `--selftest` (`B30`).
+  leaves without a window), `--icon DIR` (writes the bundled icon set — the
+  drawing and one PNG per size — into DIR and leaves, which is what the
+  installers use) and `--selftest` (`B30`).
 - Maven + shaded jar (`target/tortty-java.jar`).
 - `./run.sh` uses zsh and compiles if the jar does not exist.
 - PID file at `/tmp/tortty-java.pid`.
@@ -883,7 +897,7 @@ what the hot reload watches.
 
 - Headless checks (`B24`) in `src/main/java/checks/`, one class per area (term,
   snapshot, keys, config, cli, drop, mouse, fonts, toast, session, graphics,
-  frame, find, pty), asserting the grid after feeding bytes: printing and
+  icons, frame, find, pty), asserting the grid after feeding bytes: printing and
   wrap, cursor and editing, scroll region, alt screen, SGR, wide cells and
   clusters, DEC graphics, scrollback and text accessors, `CSI t`, cursor style,
   modes, kitty keyboard flags, replies to the child, and reflow — plus the kitty

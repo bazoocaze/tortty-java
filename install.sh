@@ -136,6 +136,27 @@ exec -a tortty-java "$JAVA" -Xms1024m -Xmx1024m -Dsun.java2d.xrender=false \
 LAUNCHER
 chmod 755 "$APP_DIR/tortty-java"
 
+# The icon: laid out of the app itself, because the drawing lives in the jar and
+# a second copy in the tree would be the one that goes stale. GTK looks an icon
+# up by name in the user's theme, so the files go there — the vector for whatever
+# size a panel asks for, plus the rasters for toolkits that cannot read SVG.
+ICON_THEME="$DATA_HOME/icons/hicolor"
+ICON_TMP="$APP_DIR/icon.tmp"
+rm -rf "$ICON_TMP"
+"$APP_DIR/tortty-java" --icon "$ICON_TMP" >/dev/null
+mkdir -p "$ICON_THEME/scalable/apps"
+cp "$ICON_TMP/tortty-java.svg" "$ICON_THEME/scalable/apps/tortty-java.svg"
+for ICON_SIZE in 16 24 32 48 64 128 256; do
+    [ -f "$ICON_TMP/tortty-java-$ICON_SIZE.png" ] || continue
+    mkdir -p "$ICON_THEME/${ICON_SIZE}x${ICON_SIZE}/apps"
+    cp "$ICON_TMP/tortty-java-$ICON_SIZE.png" \
+        "$ICON_THEME/${ICON_SIZE}x${ICON_SIZE}/apps/tortty-java.png"
+done
+rm -rf "$ICON_TMP"
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t "$ICON_THEME" 2>/dev/null || true
+fi
+
 cat > "$APP_DIR/BUILD" <<EOF
 commit=$BUILD
 version=$VERSION
@@ -160,7 +181,7 @@ GenericName=Terminal Emulator
 Comment=Terminal emulator in Java 21 + Swing
 Exec="$APP_DIR/tortty-java"
 TryExec=$APP_DIR/tortty-java
-Icon=utilities-terminal
+Icon=tortty-java
 Terminal=false
 StartupNotify=true
 # A SWING window is classed after its main class, so the window manager sees
@@ -181,6 +202,7 @@ update-desktop-database "$APPS_DIR" 2>/dev/null || true
 echo "Installed app copy: $APP_DIR (version $VERSION, commit $BUILD)"
 echo "Installed command: $BIN_PATH"
 echo "Installed application entry: $APP_PATH"
+echo "Installed icon theme entry: $ICON_THEME (name tortty-java)"
 echo "Installed desktop shortcut: $DESKTOP_DIR/$DESKTOP_FILE_NAME"
 echo "Java 21 recorded: $JAVA"
 case ":$PATH:" in

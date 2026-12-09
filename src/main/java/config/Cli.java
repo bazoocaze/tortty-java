@@ -53,6 +53,11 @@ public final class Cli {
         public boolean selftest;
         /** `--version`/`-V`: print and leave, without a window. */
         public boolean version;
+        /**
+         * `--icon DIR`: write the bundled icon set into DIR and leave, without a
+         * window. The installers use it so the app carries its own icon.
+         */
+        public String icon;
         /** `--quit-after SECS`: close by itself, for automation. */
         public Integer quitAfter;
 
@@ -78,6 +83,7 @@ public final class Cli {
                     case "--selftest" -> o.selftest = true;
                     case "--quit-after" -> o.quitAfter = Integer.parseInt(args[++i]);
                     case "-V", "--version" -> o.version = true;
+                    case "--icon" -> o.icon = args[++i];
                     default -> System.err.println("tortty-java: ignoring arg " + args[i]);
                 }
                 i++;

@@ -70,6 +70,16 @@ public final class Main {
             System.out.println("tortty-java " + Cli.version());
             return;
         }
+        // `--icon DIR` answers from the jar and leaves: no AWT, no state
+        if (o.icon != null) {
+            try {
+                ui.Icons.emit(java.nio.file.Path.of(o.icon), System.out);
+            } catch (java.io.IOException e) {
+                System.err.println("tortty-java: --icon: " + e.getMessage());
+                System.exit(1);
+            }
+            return;
+        }
         // `--selftest` never touches AWT: the checks are pure, so it runs
         // headless (CI, ssh with no display) as the Rust version does
         if (o.selftest) {
@@ -408,6 +418,10 @@ public final class Main {
             // to drain the children (`B48`) — and, with a flooded event loop,
             // after the click has waited for megabytes of output (`L23`)
             frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+            // the window's icon is the raster set: the toolkit has no SVG reader,
+            // and a taskbar wants a bitmap at any of several sizes
+            java.util.List<java.awt.Image> icon = ui.Icons.window();
+            if (!icon.isEmpty()) frame.setIconImages(icon);
             sideW = session.sideW;
             cardLayout = new CardLayout();
             host = new JPanel(cardLayout);

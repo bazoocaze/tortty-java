@@ -180,6 +180,15 @@ ok "command prints $GOT"
 grep -qF "Exec=\"$APPDIR/tortty-java\"" \
     "$HOME_DIR/.local/share/applications/tortty-java.desktop" || fail "the entry does not point at the launcher"
 ok "menu entry points at the launcher"
+# The icon is laid out of the app itself, so it exists only when the jar carried
+# it and `--icon` ran: the entry names it and the theme holds it.
+grep -qx 'Icon=tortty-java' "$HOME_DIR/.local/share/applications/tortty-java.desktop" \
+    || fail "the entry does not name our icon"
+[ -f "$HOME_DIR/.local/share/icons/hicolor/scalable/apps/tortty-java.svg" ] \
+    || fail "the vector drawing was not installed into the icon theme"
+[ -f "$HOME_DIR/.local/share/icons/hicolor/64x64/apps/tortty-java.png" ] \
+    || fail "the rasters were not installed into the icon theme"
+ok "icon installed by name: the drawing and its rasters are in the theme"
 [ -f "$HOME_DIR/Desktop/TorTTY (Java).desktop" ] || fail "no desktop shortcut"
 ok "shortcut installed"
 
