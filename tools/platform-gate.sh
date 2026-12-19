@@ -13,6 +13,13 @@
 # A step of `tools/quality-check.sh`, so a hook and CI agree. Every hit prints
 # the file, the line and *why* that word belongs in the seam, because the useful
 # part of a failure is what to do about it.
+#
+# The list is not exhaustive yet. Known tokens still passing outside the seam
+# (deferred to `B106`): the `SHELL` environment variable in pty/ChildPty.java;
+# `SIGTERM`/`SIGHUP` in strings and comments of pty/ChildPty.java,
+# checks/PtyChecks.java and Main.java; and `/tmp`/`/dev/shm` literals in
+# term/KittyImages.java, config/Cli.java (autoSocketPath fallback) and Main.java
+# (pid file and dump default).
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -35,6 +42,8 @@ XDG_CONFIG_HOME|the freedesktop layout; Windows has %APPDATA%
 XDG_STATE_HOME|the freedesktop layout; Windows has %LOCALAPPDATA%
 XDG_RUNTIME_DIR|the freedesktop layout; other systems keep sockets elsewhere
 /bin/sh|a POSIX shell path; ask Platform.shell
+$SHELL|a POSIX shell variable; ask Platform.shell
+SIGUSR1|a POSIX signal, no Windows equivalent; ask Platform.hangup
 '
 
 mkdir -p target

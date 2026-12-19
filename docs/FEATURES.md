@@ -560,9 +560,9 @@ Features implemented in the Java version of TorTTY.
   a selection that is a query, *Paste* text in the clipboard, *Open link* an
   `OSC 8` target under the pointer, and a row that cannot act is dimmed rather
   than lying. *Search web* is the selection read as a query: every run of
-  whitespace — the newline between two selected lines included — collapsed to one
-  space, up to **80 characters**, past which the reader meant a file, not a search
-  (`B104`). The reference leaves such a row out of the box; here the search row
+  Unicode whitespace (the same `White_Space` set the reference reads) — the
+  newline between two selected lines included — collapsed to one space, up to
+  **80 characters**, past which the reader meant a file, not a search (`B104`). The reference leaves such a row out of the box; here the search row
   stays in the list and dims, as every row here does when it cannot act — Java's
   own rule, kept on purpose. The grid is the child's when it asked
   for the mouse, so there a right-click is the child's and `Shift` asks for ours
@@ -900,7 +900,8 @@ what the hot reload watches.
   `--cols`, `--rows`, `--no-state`, `--quit-after SECS` (closes by itself, through
   the same exit as the close button, so the state and the snapshots are written),
   `-V`/`--version` (prints `tortty-java <version>` from the jar manifest and
-  leaves without a window), `--icon DIR` (writes the bundled icon set — the
+  leaves without a window, short-circuiting the rest of the line like the
+  reference), `--icon DIR` (writes the bundled icon set — the
   drawing and one PNG per size — into DIR and leaves, which is what the
   installers use), `-h`/`--help` and `--selftest` (`B30`).
 - `-h`/`--help` prints the usage, and a word the program does not take is an
@@ -908,8 +909,14 @@ what the hot reload watches.
   Before this an unknown word printed "ignoring arg" and the window opened anyway,
   and a value that was not a number threw. `-c` is the short form of `--config`;
   `--cols`/`--rows` clamp to at least one; a value that is missing or unreadable
-  says which option it was. The usage names the platform's own config directory
-  rather than an `XDG` path, so it does not name a system from outside the seam.
+  says which option it was, and so does a **negative** one — a count is read as the
+  reference reads it, unsigned, so a minus sign is a typo and not a grid (`B101`).
+  A count past the Java int range is refused the same way instead of clamping to
+  a typo-made grid (the reference's `usize` is 64-bit, documented narrowing).
+  The usage names the file it reads in the platform's own directory rather than an
+  `XDG` path, so it does not name a system from outside the seam, and says what it
+  is on a platform with no such directory, with the program's real defaults
+  (`font_size` 17, desktop dpi with 96 fallback, `--debug-socket auto`).
 - Maven + shaded jar (`target/tortty-java.jar`).
 - `./run.sh` uses zsh and compiles if the jar does not exist.
 - PID file at `/tmp/tortty-java.pid`.

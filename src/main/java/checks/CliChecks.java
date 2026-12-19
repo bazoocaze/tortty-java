@@ -71,7 +71,33 @@ public final class CliChecks {
                 "--font-size expects a number: wide");
         c.eq("-c is the short form of --config", Cli.Opts.parse(new String[] { "-c", "x.conf" }).configPath, "x.conf");
         c.eq("a grid cell asked for is never zero", Cli.Opts.parse(new String[] { "--cols", "0" }).cols, 1);
-        c.eq("neither is a negative one", Cli.Opts.parse(new String[] { "--rows", "-3" }).rows, 1);
+        c.eq("a count cannot be negative: the entry is refused", Cli.Opts.parse(new String[] { "--rows", "-3" }).error,
+                "--rows expects an integer: -3");
+        c.eq("nor can a negative zero: the sign is still the entry",
+                Cli.Opts.parse(new String[] { "--cols", "-0" }).error, "--cols expects an integer: -0");
+        c.eq("nor negative with padding",
+                Cli.Opts.parse(new String[] { "--rows", "-000" }).error, "--rows expects an integer: -000");
+        c.eq("nor can a negative wait",
+                Cli.Opts.parse(new String[] { "--quit-after", "-1" }).error, "--quit-after expects an integer: -1");
+        c.eq("a signed positive count is still read", Cli.Opts.parse(new String[] { "--cols", "+5" }).cols, 5);
+        c.eq("the largest int is past this grid's reach",
+                Cli.Opts.parse(new String[] { "--cols", "2147483648" }).error,
+                "--cols expects an integer: 2147483648");
+        c.is("-V answers and leaves before later arguments are read",
+                Cli.Opts.parse(new String[] { "-V", "--bogus" }).error == null
+                        && Cli.Opts.parse(new String[] { "-V", "--bogus" }).version);
+        c.is("--version answers before --help",
+                Cli.Opts.parse(new String[] { "--version", "--help" }).error == null
+                        && Cli.Opts.parse(new String[] { "--version", "--help" }).version);
+        c.is("an unknown word before --version is still an error",
+                Cli.Opts.parse(new String[] { "--bogus", "--version" }).error != null
+                        && !Cli.Opts.parse(new String[] { "--bogus", "--version" }).version);
+        c.is("the usage names the file it reads, not the folder it lives in",
+                Cli.usage().contains("tortty.conf"));
+        c.is("the usage names the font size this program defaults to",
+                Cli.usage().contains("file default: 17"));
+        c.is("the usage says the desktop decides the dpi", Cli.usage().contains("desktop dpi"));
+        c.is("the usage says what auto is", Cli.usage().contains("auto = runtime directory"));
         c.is("the usage lists what this program takes", Cli.usage().contains("--icon DIR"));
     }
 }

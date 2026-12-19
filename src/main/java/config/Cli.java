@@ -23,9 +23,17 @@ public final class Cli {
         return "dev";
     }
 
-
     /** The name the help and the version line start with. */
     public static final String NAME = "tortty-java";
+
+    /**
+     * The file the usage names, asked through the seam: a platform with no
+     * configuration directory says what it is instead of printing `null`.
+     */
+    private static String defaultName() {
+        java.nio.file.Path p = Config.defaultPath();
+        return p == null ? "the platform's configuration directory" : p.toString();
+    }
 
     /**
      * The usage text (`B101`): what `-h`/`--help` prints, and what an unknown
@@ -38,22 +46,21 @@ public final class Cli {
                 + "USAGE:\n"
                 + "  " + NAME + " [options]\n\n"
                 + "OPTIONS:\n"
-                + "  --cmd CMD             initial command (empty = $SHELL)\n"
+                + "  --cmd CMD             initial command (empty = the platform's shell)\n"
                 + "  --cols N --rows N     initial grid (default 80x24)\n"
-                + "  -c, --config FILE     configuration file (default "
-                + platform.Platforms.current().configDir() + ")\n"
+                + "  -c, --config FILE     configuration file (default " + defaultName() + ")\n"
                 + "  --font-family NAME    family, or a comma separated list of them\n"
-                + "  --font-size POINTS    size in points (file default: 12)\n"
-                + "  --dpi N               dpi to convert points into pixels (default 96)\n"
+                + "  --font-size POINTS    size in points (file default: 17)\n"
+                + "  --dpi N               dpi to convert points into pixels (desktop dpi, 96 fallback)\n"
                 + "  --scrollback N        cap on history lines\n"
-                + "  --debug-socket FILE   JSON introspection socket (default: the runtime directory)\n"
+                + "  --debug-socket FILE   JSON socket (auto = runtime directory)\n"
                 + "  --debug-log FILE      diagnostic log file (off = disabled)\n"
-                + "  --no-vsync            disables vertical sync (measures throughput, not the monitor)\n"
+                + "  --no-vsync            no vertical sync: measures throughput, not the monitor\n"
                 + "  --prof                enables the cost counters (parse/draw/pty)\n"
-                + "  --selftest            runs the core checks without opening a window, then exits\n"
+                + "  --selftest            the core checks, no window, then exits\n"
                 + "  --quit-after SECS     closes by itself after SECS seconds (automation)\n"
-                + "  --dump-to FILE        at the end (and on SIGUSR1), writes the text of every tab\n"
-                + "  --icon DIR            writes the bundled icon set into DIR, then exits (installers)\n"
+                + "  --dump-to FILE        every tab's text at the end, and on the platform's signal\n"
+                + "  --icon DIR            the bundled icon set, written to DIR, then exits\n"
                 + "  --no-state            does not read or write the saved session\n"
                 + "  -h, --help            this help\n"
                 + "  -V, --version         version\n\n"
@@ -93,7 +100,8 @@ public final class Cli {
         public String configPath;
         public String cmd;
         public boolean noState;
-        /** Where `--dump-to`/SIGUSR1 write; {@code null} = /tmp/tortty-dump.txt. */
+        /** Where `--dump-to` and the platform's hangup signal write; {@code null} = a
+         * file in the system's temp directory. */
         public String dumpTo;
         /** `--debug-log` path; {@code null} = whatever the config says. */
         public String debugLog;
@@ -126,7 +134,7 @@ public final class Cli {
                 String a = args[i];
                 switch (a) {
                     case "-h", "--help" -> { o.error = usage(); return o; }
-                    case "-V", "--version" -> o.version = true;
+                    case "-V", "--version" -> { o.version = true; return o; }
                     case "--no-vsync" -> o.noVsync = true;
                     case "--prof" -> o.prof = true;
                     case "--selftest" -> o.selftest = true;
@@ -150,8 +158,14 @@ public final class Cli {
                             case "--debug-log" -> o.debugLog = v;
                             case "--dump-to" -> o.dumpTo = v;
                             case "--icon" -> o.icon = v;
-                            case "--cols" -> { Integer n = asInt(o, a, v); if (n != null) { o.cols = Math.max(1, n); o.sizeGiven = true; } }
-                            case "--rows" -> { Integer n = asInt(o, a, v); if (n != null) { o.rows = Math.max(1, n); o.sizeGiven = true; } }
+                            case "--cols" -> {
+                                Integer n = asInt(o, a, v);
+                                if (n != null) { o.cols = Math.max(1, n); o.sizeGiven = true; }
+                            }
+                            case "--rows" -> {
+                                Integer n = asInt(o, a, v);
+                                if (n != null) { o.rows = Math.max(1, n); o.sizeGiven = true; }
+                            }
                             case "--quit-after" -> o.quitAfter = asInt(o, a, v);
                             default -> {
                                 o.error = unknown(a);
@@ -172,10 +186,18 @@ public final class Cli {
         }
 
         /**
-         * A number as asked for. A cell of the grid is clamped to one afterwards:
-         * a grid needs at least a row and a column, as in the reference.
+         * A count, as the reference reads one: it parses an unsigned number, so a
+         * minus sign is the same usage error as a word. Only {@code 0} gets through
+         * to be clamped (a grid needs at least a row and a column; the reference's
+         * own {@code max(1)}). A value past {@link Integer#MAX_VALUE} is refused
+         * too: the reference's {@code usize} is 64-bit, but this grid cannot hold
+         * it, and clamping a typo to the largest int would be a silent success.
          */
         private static Integer asInt(Opts o, String flag, String v) {
+            if (v.startsWith("-")) {
+                o.error = flag + " expects an integer: " + v;
+                return null;
+            }
             try {
                 return Integer.parseInt(v);
             } catch (NumberFormatException e) {

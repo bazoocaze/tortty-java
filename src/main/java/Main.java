@@ -652,11 +652,12 @@ public final class Main {
         }
 
         /**
-         * The grid's menu (`B85`): Rust's `GRID_MENU` — copy, paste, open link,
-         * new tab. The rows are decided **at the click**, the way Rust keeps them
-         * with the click: copy needs a selection, paste needs text in the
-         * clipboard, open link needs an `OSC 8` target under the pointer, and a
-         * row that cannot act is dimmed instead of lying.
+         * The grid's menu (`B85`, `B104`): Rust's `GRID_MENU` — copy, search web,
+         * paste, open link, new tab. The rows are decided **at the click**, the
+         * way Rust keeps them with the click: copy needs a selection, search web
+         * needs a selection whose query is valid (dimmed otherwise), paste needs
+         * text in the clipboard, open link needs an `OSC 8` target under the
+         * pointer, and a row that cannot act is dimmed instead of lying.
          *
          * The grid belongs to the child when it asked for the mouse: then a
          * right-click is the child's and `Shift` asks for ours, the same rule the
@@ -1086,6 +1087,7 @@ public final class Main {
             ws = Cards.movedFront(ws, from, to);
             Workspace moved = workspaces.remove(from);
             workspaces.add(to, moved);
+            if (side != null) side.forgetHover();
             return to;
         }
 
@@ -1094,6 +1096,7 @@ public final class Main {
             int at = Math.max(0, Math.min(side.maxScroll(), sideScroll + delta));
             if (at == sideScroll) return;
             sideScroll = at;
+            if (side != null) side.forgetHover();
             side.repaint();
         }
 
@@ -1110,7 +1113,10 @@ public final class Main {
             if (i < sideScroll) sideScroll = i;
             else if (i >= sideScroll + n) sideScroll = i + 1 - n;
             clampSide();
-            if (sideScroll != before) side.repaint();
+            if (sideScroll != before) {
+                if (side != null) side.forgetHover();
+                side.repaint();
+            }
         }
 
         /** Closing a workspace or growing the window can leave the offset past the end. */
@@ -1118,6 +1124,9 @@ public final class Main {
             int at = Math.max(0, Math.min(side.maxScroll(), sideScroll));
             if (at == sideScroll) return;
             sideScroll = at;
+            // the cards moved under the pointer: a tint left on the row they used
+            // to be is a tint on a workspace the pointer is not over (`B100`)
+            if (side != null) side.forgetHover();
             // the column was painted from the old offset: without this the cards
             // move but the pixels stay where they were (`B64`)
             side.repaint();
@@ -1312,13 +1321,7 @@ public final class Main {
                 addMouseWheelListener(e -> {
                     double raw = -e.getPreciseWheelRotation();
                     int n = sideNotches(raw);
-                    if (n != 0) {
-                        scrollSide(-n);
-                        // the cards moved under the pointer: a tint left on the
-                        // row they used to be is a tint on a workspace the pointer
-                        // is not over (`B100`)
-                        forgetHover();
-                    }
+                    if (n != 0) scrollSide(-n);
                 });
             }
 
@@ -2890,7 +2893,9 @@ public final class Main {
             frame.getRootPane().setBackground(c);
             frame.getLayeredPane().setBackground(c);
             frame.getContentPane().setBackground(c);
-            split.setBackground(c);
+            // the bar's colour comes from the bar, so a reload cannot repaint over a
+            // lift the pointer already asked for
+            split.setBackground(Chrome.splitFace(split, bg));
             host.setBackground(c);
         }
 

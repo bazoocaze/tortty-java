@@ -20,6 +20,19 @@ public final class SearchChecks {
         c.eq("a selection of nothing is not a query", Search.query("\n \t "), null);
         c.eq("and a selection with no word is not one either", Search.query(null), null);
 
+        // whitespace is Unicode's White_Space, the same set the reference reads
+        c.eq("a no-break space is whitespace", Search.query("a\u00A0b"), "a b");
+        c.eq("and alone it is no word at all", Search.query("\u00A0"), null);
+        c.eq("the next-line separator is whitespace too", Search.query("\u0085"), null);
+        c.eq("so is the figure space", Search.query("\u2007"), null);
+        c.eq("so is the narrow no-break space", Search.query("\u202F"), null);
+        c.eq("so is the ogham space", Search.query("\u1680"), null);
+        c.eq("so is the ideographic space", Search.query("\u3000"), null);
+        c.eq("runs inside keep the two words", Search.query("one\u3000\u202Ftwo"), "one two");
+        c.eq("leading and trailing Unicode space is trimmed", Search.query("\u00A0one\u2007"), "one");
+        c.eq("the file separator is not White_Space and stays in the word",
+                Search.query("\u001Cone"), "\u001Cone");
+
         // 80 characters is the edge: at it the row acts, past it the reader meant a file
         String at = "a".repeat(Search.MAX_CHARS);
         c.eq("the longest thing that is still a query", Search.query(at), at);

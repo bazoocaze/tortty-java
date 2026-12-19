@@ -1,6 +1,7 @@
 package util;
 
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
 
 /**
  * A selection that can become a web search (`B104`).
@@ -25,12 +26,27 @@ public final class Search {
     /** The engine, fixed here: the address a search row is a promise about. */
     public static final String ENGINE = "https://google.com/search?q=";
 
+    /**
+     * Runs of whitespace, read the way the reference reads them: its
+     * {@code split_whitespace} uses Unicode's {@code White_Space}, which is exactly
+     * what {@code \s} with {@link Pattern#UNICODE_CHARACTER_CLASS} matches. The
+     * segments are joined rather than replacing first and stripping after, because
+     * {@code String.strip} strips U+001C–U+001F, which the reference keeps inside a
+     * word.
+     */
+    private static final Pattern SPACE = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
+
     /** The selection's words as one query, or {@code null} when it is not one. */
     public static String query(String selection) {
         if (selection == null) return null;
-        // strip first: the ends of a selection are not a word
-        String q = selection.strip().replaceAll("\\s+", " ");
-        if (q.isEmpty()) return null;
+        StringBuilder sb = new StringBuilder(selection.length());
+        for (String part : SPACE.split(selection)) {
+            if (part.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(part);
+        }
+        if (sb.length() == 0) return null;
+        String q = sb.toString();
         if (q.codePointCount(0, q.length()) > MAX_CHARS) return null;
         return q;
     }

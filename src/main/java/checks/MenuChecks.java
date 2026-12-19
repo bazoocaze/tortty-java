@@ -23,8 +23,8 @@ public final class MenuChecks {
         c.is("the strip can do nothing a tab cannot",
                 Chrome.TAB_MENU.containsAll(Chrome.BAR_MENU));
 
-        // the grid's is Rust's GRID_MENU, and its link row is the only one that
-        // depends on where the pointer is (`B85`)
+        // the grid's is Rust's GRID_MENU: its link row depends on where the pointer
+        // is, and its search row on the selection (`B85`, `B104`)
         c.eq("the grid offers five rows", Chrome.GRID_MENU.size(), 5);
         c.eq("copy, search, paste, link, tab",
                 String.join(",", Chrome.GRID_MENU),

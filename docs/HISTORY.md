@@ -2792,8 +2792,79 @@ query, 80 characters as the edge — so the row and the action read the same rul
 
 **Result.** Gate green: lint clean, platform seam holds, selftest 2321 checks, render-check
 161. The usage names `Platforms.current().configDir()`, not `XDG_CONFIG_HOME` — the first
-version of it tripped the platform gate. Live: `--help` prints and exits 0, `--bogus`
+version of it tripped the platform gate. (The B105 review below changed it to the config
+file path via `Config.defaultPath()`.) Live: `--help` prints and exits 0, `--bogus`
 prints the usage and exits 2, a `file:///tmp/x` link opens, a selection of 11 characters
 lights the search row and one of 100 dims it while *Copy* stays lit. One limit of the
 harness: a synthetic click never gives a popup the grab, so the row's pick is covered by
 the checks, not by a live run; keys reach the window only after `windowactivate --sync`.
+
+## 2026-12-19 — What the review of `B101`–`B104` owed (`B105`)
+
+**Context.** A review read the batch against the reference and against its own checks
+and found seven things. One of them was half right: the clamp to one is not a Java extra,
+it is the reference's rule (`cli.rs:94`, `over.cols.unwrap_or(80).max(1)`). What diverged
+was the negative — the reference parses an unsigned number, so `--rows -3` is a usage error
+there and a grid of one here. The fix is the entry, not the result: a count cannot be
+negative, and the clamp stays for the `0` the reference also accepts.
+
+**Activities.** `asInt` refuses a negative with the reference's own words, so the check no
+longer asserts a divergent behaviour (`CliChecks`); the clamp remains and still handles `0`.
+The usage names the **file** it reads, not the folder, and says what it is where the platform
+has no such folder — the stubs answer with a reason, so `--help` no longer prints `default
+null`. Its two lines that named a system (`$SHELL`, `SIGUSR1`) now name capabilities, and the
+gate's word list carries both, so those two tokens are caught; the remaining tokens still
+passing outside the seam are listed as known exceptions in the script (`B106`).
+One source for the bar's colour: `Chrome.splitFace` asks the bar, and `paintChrome` asks
+that, so a themed reload cannot paint over a lift the pointer already promised — before, a
+reload landing on the bar left the hover state true over a black band. `dividerHover` goes
+through `Hover.draws` rather than its own equality, which is what the docstring promised.
+`bandGap` measures the whole band, not four of six pixels. The check counts the frames the
+split is asked for, so the crossing rule is asserted as the bar executes it: one frame on
+the crossing on, none on the same answer asked twice, one on the crossing off.
+
+**Result.** Gate green: lint clean, platform seam holds, selftest 2343 checks, render-check
+164. A second review (below) changed the whitespace rule to Unicode, made `-V`/`--version`
+short-circuit, refused negative zero and values past the int range, dropped a redundant
+repaint so the bar asks for exactly one frame per crossing, and cleared the B100 card hover
+on reorder/scroll. The headless check still sees only the band as background, which is now
+said plainly in the comment rather than as "the same colour".
+
+## 2026-12-19 — Review follow-up of `B101`–`B105`
+
+**Context.** A sub-agent review of the batch measured the code and found the earlier
+`B105` notes wrong in places: the usage stated the reference's defaults (font 12, dpi
+96) instead of this app's (17, desktop dpi with 96 fallback, `auto` socket), `asInt`
+accepted `-0`/`-000` and reported values past the int range as an unreadable integer,
+`--version` kept parsing so `--version --bogus` exited 2, `Search.query` read ASCII
+`\s` (NBSP alone enabled the row), a divider crossing asked for two repaint frames
+while the check only asserted "more than zero", and the B100 card tint was not
+cleared when workspaces reordered or the column scrolled.
+
+**Activities.** `Cli.usage()` names the real defaults (17, desktop dpi with 96 fallback,
+`auto = runtime directory`); `-V`/`--version` returns immediately like the reference so
+`--version --bogus` prints the version; `asInt` refuses a leading `-` before parsing and
+refuses values past `Integer.MAX_VALUE` with the same usage wording (the reference's
+`usize` is 64-bit; a Java grid cannot hold larger values and clamping would be a silent
+success). `Search.query` splits on Unicode `White_Space`
+(`Pattern.UNICODE_CHARACTER_CLASS`, verified the same code-point set as Rust's
+`char::is_whitespace`) and joins non-empty segments, instead of `replaceAll` + `strip`
+(which would drop U+001C–U+001F the reference keeps inside a word); `SearchChecks`
+covers NBSP, U+0085, U+1680, U+2007, U+202F and U+3000. `Chrome.dividerHover` drops its
+redundant `split.repaint()` (the background change already requests the frame); `Gate`
+counts every repaint overload and asserts exact `1 / 0 / 1` frames across the crossing.
+`Main` clears the card hover on `reorderWorkspaces`, `scrollSide`, `revealCard` and
+`clampSide` so a stationary pointer cannot keep a tint on the wrong card. Grid-menu
+and `MenuChecks` comments now list five rows and say the search row follows the
+selection. The platform-gate docstring lists the known grandfathered exceptions
+(`SHELL` env in `ChildPty`, `SIGTERM`/`SIGHUP` comments/strings, `/tmp`/`/dev/shm`
+literals) and `B106` is registered in `BACKLOG.md` for the deferred sweep; the B105
+history wording no longer claims the gate is exhaustive.
+
+**Result.** Gate green: lint clean, platform seam holds, selftest 2343 checks (+21),
+render-check 164. The fixes are folded into the amended `B105` commit at version
+0.0.36 (earlier commits untouched, nothing pushed).
+Live smoke checks: `--version --bogus` prints version and exits 0, `--cols -0` exits 2,
+`--help` shows 17/auto/desktop dpi; divider hover lifts on crossing, survives a config
+reload under the pointer and returns to base on leave; a card hover after a workspace
+move is cleared rather than left on another workspace.

@@ -270,27 +270,43 @@ public final class Chrome {
         }
         ui.base = mix(new Color(bg), new Color(fg), DIVIDER_MIX);
         ui.lift = mix(new Color(bg), new Color(fg), DIVIDER_HOVER_MIX);
-        // Both routes, the same colour, on purpose: the divider paints it, and the
-        // split's background is what shows in the gap when the divider does not
-        // paint at all (which is what happens while the split is not showing — a
-        // headless check sees only this one).
-        split.setBackground(ui.showing());
+        // The split wears the bar's colour, and asks it from the bar rather than
+        // writing its own: the divider paints that colour where it can, and the
+        // background is what shows in the band when it cannot (a headless check sees
+        // only the band). One source, so the two cannot disagree — which is also why
+        // a themed reload keeps a lift the bar already promised.
+        split.setBackground(splitFace(split, bg));
         split.repaint();
     }
 
     /**
+     * The colour behind the bar, from the one place that owns it: the bar's own look
+     * when the flat one is installed, the chrome's face otherwise.
+     */
+    public static java.awt.Color splitFace(javax.swing.JSplitPane split, int bg) {
+        if (split.getUI() instanceof FlatDividerUI ui) return ui.showing();
+        return new java.awt.Color(bg);
+    }
+
+    /**
      * The pointer on the bar (`B103`), through the same crossing rule as the rest of
-     * the chrome ({@link Hover}): an answer that did not move owes no frame. The
-     * split's background follows because a check that cannot show a window sees only
-     * that, and the divider is the same colour wherever it is seen.
+     * the chrome ({@link Hover}): an answer that did not move owes no frame, so
+     * asking twice with the same answer paints nothing. The split's background
+     * follows the same answer because a check that cannot show a window sees only
+     * the band, and the band and the bar read the colour from the same place.
      */
     public static void dividerHover(javax.swing.JSplitPane split, boolean on) {
         if (!(split.getUI() instanceof FlatDividerUI ui)) return;
-        if (ui.hover == on) return;
+        // A bar with no label is a button with one state: on is the button, off is
+        // nothing, and only the move between them asks for a frame.
+        int was = ui.hover ? 0 : Hover.NONE;
+        int now = on ? 0 : Hover.NONE;
+        if (!Hover.draws(was, now)) return;
         ui.hover = on;
+        // setBackground requests the frame if the colour changed; asking the split
+        // again would count as a second repaint for one crossing.
         split.setBackground(ui.showing());
         if (ui.getDivider() != null) ui.getDivider().repaint();
-        split.repaint();
     }
 
     /** A divider that is one flat colour, and reads its colour from the UI. */

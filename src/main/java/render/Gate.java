@@ -870,30 +870,37 @@ public final class Gate {
     private static void theDividerWearsTheChromesGrey() {
         Chrome.dpi(96f);
         Chrome.theme(0x000000, 0xD6D6D6, 0x00FF00);
+        // The frames the split is asked for, counted: a component with no window gets
+        // no pointer event, so the crossing rule can only be seen by what it asks for.
+        // Every repaint overload is counted, and a crossing asks for exactly one.
+        int[] frames = new int[1];
         javax.swing.JSplitPane sp = new javax.swing.JSplitPane(javax.swing.JSplitPane.HORIZONTAL_SPLIT,
-                new javax.swing.JPanel(), new javax.swing.JPanel());
+                new javax.swing.JPanel(), new javax.swing.JPanel()) {
+            @Override public void repaint() { frames[0]++; }
+            @Override public void repaint(int x, int y, int w, int h) { frames[0]++; }
+            @Override public void repaint(java.awt.Rectangle r) { frames[0]++; }
+            @Override public void repaint(long tm) { frames[0]++; }
+            @Override public void repaint(long tm, int x, int y, int w, int h) { frames[0]++; }
+        };
         sp.setBorder(null);
         sp.setDividerSize(6);
         Chrome.divider(sp, 0x000000, 0xD6D6D6);
         sp.setSize(200, 60);
         sp.doLayout();
         BufferedImage img = new BufferedImage(200, 60, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = img.createGraphics();
-        g.setColor(new Color(0xFF00FF)); // a frame, so a hole shows as a hole
-        g.fillRect(0, 0, img.getWidth(), img.getHeight());
-        sp.paint(g);
-        g.dispose();
+        int band = sp.getDividerSize();
+        paintBand(img, sp);
         save("divider", img);
         int want = Chrome.mix(new Color(0x000000), new Color(0xD6D6D6), 0.20f).getRGB() & 0xFFFFFF;
-        eq("the divider size survives the look", sp.getDividerSize(), 6);
+        eq("the divider size survives the look", band, 6);
         // The divider component itself paints nothing outside a showing window, so
-        // what the check sees in the gap is the split's background — the same colour,
-        // set by the same call.
+        // what the check sees in the band is the split's background, which asks its
+        // colour from the bar (`Chrome.splitFace`) rather than wearing the chrome's.
         int x = sp.getDividerLocation();
-        eq("every pixel of the bar is the theme's grey", bandGap(img, x, want), 0);
+        eq("every pixel of the bar is the theme's grey", bandGap(img, x, want, band), 0);
         is("and it is a dark grey, not the desktop's light one", (want & 0xFF) < 0x60 && (want & 0xFF) > 0x10);
         boolean noMetal = true;
-        for (int dx = 0; dx < 4; dx++)
+        for (int dx = 0; dx < band; dx++)
             for (int y = 0; y < img.getHeight(); y++) {
                 int rgb = img.getRGB(x + dx, y) & 0xFFFFFF;
                 if (rgb == 0xFFFFFF || rgb == 0x6382BF || rgb == 0xFF00FF) noMetal = false;
@@ -902,35 +909,40 @@ public final class Gate {
 
         // `B103`: the bar also says what it is. The cursor on the press, and the
         // pointer standing on it is the one piece of chrome that answers without a
-        // click — here through the same seam a crossing uses, since no event can be
-        // dispatched to a component with no window.
+        // click — here through the same seam a crossing uses.
         is("and the bar wears the cursor that says it can be dragged",
                 ((javax.swing.plaf.basic.BasicSplitPaneUI) sp.getUI()).getDivider()
                         .getCursor().getType() == java.awt.Cursor.E_RESIZE_CURSOR);
         int lift = Chrome.mix(new Color(0x000000), new Color(0xD6D6D6), 0.55f).getRGB() & 0xFFFFFF;
         is("the lift is further toward the ink than the bar itself", (lift & 0xFF) > (want & 0xFF));
+
+        frames[0] = 0;
         Chrome.dividerHover(sp, true);
-        g = img.createGraphics();
-        g.setColor(new Color(0xFF00FF));
-        g.fillRect(0, 0, img.getWidth(), img.getHeight());
-        sp.paint(g);
-        g.dispose();
-        eq("the pointer on the bar lifts it", bandGap(img, x, lift), 0);
-        // the same answer asked twice is not a new frame; the crossing back puts it down
+        int on = frames[0];
+        eq("standing on the bar asks for one frame", on, 1);
         Chrome.dividerHover(sp, true);
+        eq("the same answer asked twice asks for nothing", frames[0], on);
+        paintBand(img, sp);
+        eq("the pointer on the bar lifts it", bandGap(img, x, lift, band), 0);
         Chrome.dividerHover(sp, false);
-        g = img.createGraphics();
+        eq("and the crossing off asks for one frame", frames[0] - on, 1);
+        paintBand(img, sp);
+        eq("and a pointer leaving puts it down", bandGap(img, x, want, band), 0);
+    }
+
+    /** The split painted over a frame, so a hole in the band shows as a hole. */
+    private static void paintBand(BufferedImage img, javax.swing.JSplitPane sp) {
+        Graphics2D g = img.createGraphics();
         g.setColor(new Color(0xFF00FF));
         g.fillRect(0, 0, img.getWidth(), img.getHeight());
         sp.paint(g);
         g.dispose();
-        eq("and a pointer leaving puts it down", bandGap(img, x, want), 0);
     }
 
     /** Pixels of the bar that are not the colour it should be wearing. */
-    private static int bandGap(BufferedImage img, int x, int want) {
+    private static int bandGap(BufferedImage img, int x, int want, int band) {
         int off = 0;
-        for (int dx = 0; dx < 4; dx++)
+        for (int dx = 0; dx < band; dx++)
             for (int y = 0; y < img.getHeight(); y++)
                 if ((img.getRGB(x + dx, y) & 0xFFFFFF) != want) off++;
         return off;
