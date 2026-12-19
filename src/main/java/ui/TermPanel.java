@@ -1929,7 +1929,8 @@ public final class TermPanel extends JPanel implements KeyListener {
         copyOnSelection();
     }
 
-    private String selectionText() {
+    /** What the selection would copy — also what a search would take (`B104`). */
+    public String selectionText() {
         if (!hasSelection()) return "";
         return Selection.text(term, selectionSpan());
     }

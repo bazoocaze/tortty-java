@@ -449,6 +449,11 @@ Features implemented in the Java version of TorTTY.
   off, a soft wrap glued into one URL while a hard newline is not, and a host
   that must carry a dot or be `localhost` (`B87`, ported from Rust's
   `links.rs`). It runs when somebody asks, so the feed pays nothing (`B87`).
+  `file://` is the one of the five with no host: the path **is** the link, and it
+  has to be absolute (`B102`) — `file:///home/user/x` is a link, `file://host/x`
+  is not, because the desktop turns the first into a path and hands the second to
+  a browser, so underlining it would promise a click that opens somewhere else.
+  A `?` or `#` straight after the `//` is the scheme alone, which is not a link.
 - Visible selection (drag, double-click on word, triple-click on the whole
   logical line) with inversion, including history. **Alt+drag** takes a **block**:
   the same columns on every row, dragged from any corner, copied one line each —
@@ -550,10 +555,16 @@ Features implemented in the Java version of TorTTY.
   tab, `BAR_MENU`: *New tab* only. The rows act on the tab that was clicked (the
   toolkit brings it forward on the press), and *Close tab* closes that one, not
   whatever happened to be in front (`B81`). On the **grid**, a right-click opens
-  Rust's `GRID_MENU` — *Copy*, *Paste*, *Open link*, *New tab* — with the rows
-  decided **at the click**: *Copy* needs a selection, *Paste* text in the
-  clipboard, *Open link* an `OSC 8` target under the pointer, and a row that
-  cannot act is dimmed rather than lying. The grid is the child's when it asked
+  Rust's `GRID_MENU` — *Copy*, *Search web*, *Paste*, *Open link*, *New tab* —
+  with the rows decided **at the click**: *Copy* needs a selection, *Search web*
+  a selection that is a query, *Paste* text in the clipboard, *Open link* an
+  `OSC 8` target under the pointer, and a row that cannot act is dimmed rather
+  than lying. *Search web* is the selection read as a query: every run of
+  whitespace — the newline between two selected lines included — collapsed to one
+  space, up to **80 characters**, past which the reader meant a file, not a search
+  (`B104`). The reference leaves such a row out of the box; here the search row
+  stays in the list and dims, as every row here does when it cannot act — Java's
+  own rule, kept on purpose. The grid is the child's when it asked
   for the mouse, so there a right-click is the child's and `Shift` asks for ours
   (`B85`).
 - Workspaces: a named set of tabs, listed in a **column on the left** (number,
@@ -580,7 +591,11 @@ Features implemented in the Java version of TorTTY.
   structure, so it stays. A dialog (`JOptionPane`, the rename) also keeps the
   desktop's colours, being the desktop's business more than the grid's, but takes
   the chrome's font: the 12 px it fell back to read at half the size of
-  everything beside it. The divider keeps the desktop's colours. The column takes
+  everything beside it. The divider wears the chrome's grey — the base is the ink
+  at `0.20` toward the foreground — and says what it is: the cursor on it is the
+  drag one, and a pointer standing on it lifts the bar to `0.55`, through the same
+  crossing rule the rest of the chrome uses, so an answer that did not move owes no
+  frame (`B103`). The column takes
   no grid rows — only columns, and the width is dragged and remembered — while the tabs
   of the front workspace stay on the strip above the grid, so the two axes are
   spatial: vertical = workspace, horizontal = tab. A workspace is carried in the
@@ -887,7 +902,14 @@ what the hot reload watches.
   `-V`/`--version` (prints `tortty-java <version>` from the jar manifest and
   leaves without a window), `--icon DIR` (writes the bundled icon set — the
   drawing and one PNG per size — into DIR and leaves, which is what the
-  installers use) and `--selftest` (`B30`).
+  installers use), `-h`/`--help` and `--selftest` (`B30`).
+- `-h`/`--help` prints the usage, and a word the program does not take is an
+  **error**: the offending word with the usage glued after it, exit `2` (`B101`).
+  Before this an unknown word printed "ignoring arg" and the window opened anyway,
+  and a value that was not a number threw. `-c` is the short form of `--config`;
+  `--cols`/`--rows` clamp to at least one; a value that is missing or unreadable
+  says which option it was. The usage names the platform's own config directory
+  rather than an `XDG` path, so it does not name a system from outside the seam.
 - Maven + shaded jar (`target/tortty-java.jar`).
 - `./run.sh` uses zsh and compiles if the jar does not exist.
 - PID file at `/tmp/tortty-java.pid`.

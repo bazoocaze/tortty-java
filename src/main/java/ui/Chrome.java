@@ -50,9 +50,15 @@ public final class Chrome {
      * copy what is selected, paste, follow the link it holds, open a tab. The
      * link row is only ever usable over a link, so the rows are decided at the
      * click and not here.
+     *
+     * <p>{@code Search web} (`B104`) belongs to the list and not to a case of its
+     * own: Rust's {@code grid_rows} puts the extras right after {@code Copy}, where
+     * a reader looks for a copy, and here the row is dimmed when the selection is
+     * not a query — Java's own rule, that a row which cannot act is dimmed rather
+     * than lying.
      */
     public static final java.util.List<String> GRID_MENU =
-            java.util.List.of("Copy", "Paste", "Open link", "New tab");
+            java.util.List.of("Copy", "Search web", "Paste", "Open link", "New tab");
 
     /**
      * A workspace card's menu (`B83`), as Rust's `CARD_MENU`: five rows, the two
@@ -206,6 +212,14 @@ public final class Chrome {
     private static final float DIVIDER_MIX = 0.20f;
 
     /**
+     * The same bar while the pointer stands on it (`B103`): the lift a button gets,
+     * read on the one piece of chrome that is a handle. Rust's number, {@code 0.55};
+     * Java's own base stays {@code 0.20}, so the lift is bigger here than on a tab —
+     * the bar has no label to tell the reader what it is.
+     */
+    private static final float DIVIDER_HOVER_MIX = 0.55f;
+
+    /**
      * The inactive button's ink (`B100`, Rust `acd767d`): its own grey, not a
      * palette slot. The chrome does not follow the terminal palette, so a theme
      * or `bold_as_bright` moving a slot must not move the labels with it. Rust
@@ -254,26 +268,61 @@ public final class Chrome {
             // is the frame that survived a `setBorder(null)` made before this call
             split.setBorder(null);
         }
-        ui.ink = mix(new Color(bg), new Color(fg), DIVIDER_MIX);
+        ui.base = mix(new Color(bg), new Color(fg), DIVIDER_MIX);
+        ui.lift = mix(new Color(bg), new Color(fg), DIVIDER_HOVER_MIX);
         // Both routes, the same colour, on purpose: the divider paints it, and the
         // split's background is what shows in the gap when the divider does not
         // paint at all (which is what happens while the split is not showing — a
         // headless check sees only this one).
-        split.setBackground(ui.ink);
+        split.setBackground(ui.showing());
+        split.repaint();
+    }
+
+    /**
+     * The pointer on the bar (`B103`), through the same crossing rule as the rest of
+     * the chrome ({@link Hover}): an answer that did not move owes no frame. The
+     * split's background follows because a check that cannot show a window sees only
+     * that, and the divider is the same colour wherever it is seen.
+     */
+    public static void dividerHover(javax.swing.JSplitPane split, boolean on) {
+        if (!(split.getUI() instanceof FlatDividerUI ui)) return;
+        if (ui.hover == on) return;
+        ui.hover = on;
+        split.setBackground(ui.showing());
+        if (ui.getDivider() != null) ui.getDivider().repaint();
         split.repaint();
     }
 
     /** A divider that is one flat colour, and reads its colour from the UI. */
     private static final class FlatDividerUI extends javax.swing.plaf.basic.BasicSplitPaneUI {
-        java.awt.Color ink = java.awt.Color.DARK_GRAY;
+        java.awt.Color base = java.awt.Color.DARK_GRAY;
+        java.awt.Color lift = java.awt.Color.DARK_GRAY;
+        boolean hover;
+
+        /** The colour as it stands: the lift is what a crossing changes. */
+        java.awt.Color showing() { return hover ? lift : base; }
 
         @Override public javax.swing.plaf.basic.BasicSplitPaneDivider createDefaultDivider() {
-            return new javax.swing.plaf.basic.BasicSplitPaneDivider(this) {
-                @Override public void paint(java.awt.Graphics g) {
-                    g.setColor(((FlatDividerUI) splitPaneUI).ink);
-                    g.fillRect(0, 0, getWidth(), getHeight());
+            javax.swing.plaf.basic.BasicSplitPaneDivider d =
+                    new javax.swing.plaf.basic.BasicSplitPaneDivider(this) {
+                        @Override public void paint(java.awt.Graphics g) {
+                            g.setColor(showing());
+                            g.fillRect(0, 0, getWidth(), getHeight());
+                        }
+                    };
+            // A handle says what it is before being pressed: the pointer standing on
+            // it is the one place in the chrome that answers without a click, and the
+            // cursor is the other half of that answer (`B103`).
+            d.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.E_RESIZE_CURSOR));
+            d.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override public void mouseEntered(java.awt.event.MouseEvent e) {
+                    dividerHover(d.getBasicSplitPaneUI().getSplitPane(), true);
                 }
-            };
+                @Override public void mouseExited(java.awt.event.MouseEvent e) {
+                    dividerHover(d.getBasicSplitPaneUI().getSplitPane(), false);
+                }
+            });
+            return d;
         }
     }
 

@@ -51,5 +51,27 @@ public final class CliChecks {
         c.is("--version has something to print", v != null && !v.isBlank());
         c.is("and it does not claim to be the Rust one",
                 v.equals("dev") || v.chars().anyMatch(Character::isDigit));
+
+        // `B101`: the line answers for help and complains for a wrong word, and
+        // the two are told apart by their first word
+        String help = Cli.Opts.parse(new String[] { "-h" }).error;
+        c.is("help answers with the usage", help != null && help.startsWith(Cli.NAME + " "));
+        c.eq("--help is the same text as -h", Cli.Opts.parse(new String[] { "--help" }).error, help);
+        c.eq("help is an answer, so it leaves with 0", Cli.exitCode(help), 0);
+        c.eq("a line that is fine has nothing to say", Cli.Opts.parse(new String[] { "--cmd", "zsh" }).error, null);
+        String bad = Cli.Opts.parse(new String[] { "--bogus" }).error;
+        c.eq("an unknown option names itself and carries the usage", bad, "unknown option: --bogus\n\n" + Cli.usage());
+        c.eq("a usage error leaves with 2", Cli.exitCode(bad), 2);
+        c.eq("a flag with no value says so", Cli.Opts.parse(new String[] { "--cmd" }).error,
+                "missing the value of --cmd");
+        c.eq("a value that is not an integer says so",
+                Cli.Opts.parse(new String[] { "--cols", "abc" }).error, "--cols expects an integer: abc");
+        c.eq("a value that is not a number says so",
+                Cli.Opts.parse(new String[] { "--font-size", "wide" }).error,
+                "--font-size expects a number: wide");
+        c.eq("-c is the short form of --config", Cli.Opts.parse(new String[] { "-c", "x.conf" }).configPath, "x.conf");
+        c.eq("a grid cell asked for is never zero", Cli.Opts.parse(new String[] { "--cols", "0" }).cols, 1);
+        c.eq("neither is a negative one", Cli.Opts.parse(new String[] { "--rows", "-3" }).rows, 1);
+        c.is("the usage lists what this program takes", Cli.usage().contains("--icon DIR"));
     }
 }

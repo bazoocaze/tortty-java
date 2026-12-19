@@ -63,9 +63,29 @@ public final class LinksChecks {
 
         // the scanner offers exactly the schemes the opener accepts
         for (String scheme : Links.SCHEMES) {
-            String rest = scheme.equals("mailto:") ? "me@example.com" : "example.com/x";
+            String rest = switch (scheme) {
+                case "mailto:" -> "me@example.com";
+                case "file://" -> "/home/user/Desktop/cup.svg";
+                default -> "example.com/x";
+            };
             c.is(scheme + " is a link", only(new String[] {scheme + rest}) != null);
         }
+
+        // `file://` links on its path, and the path has to be one (`B102`):
+        // before this the empty authority read as a missing host and the URI the
+        // whole ecosystem writes was refused
+        c.eq("an absolute path is the form everyone writes",
+                only(new String[] {"file:///home/user/Desktop/cup.svg"}),
+                "file:///home/user/Desktop/cup.svg");
+        c.eq("a query does not take the path away", only(new String[] {"file:///home/user/x?query"}),
+                "file:///home/user/x?query");
+        for (String dead : new String[] {"file://localhost/tmp/x.png", "file://example.com/x",
+                "file://build", "file://", "file:///", "file:///?query", "file://?query",
+                "file://#frag", "file://x"}) {
+            c.eq(dead + " is not a link", only(new String[] {dead}), null);
+        }
+        c.eq("and the grid answers a click on it", clickOn("file:///home/user/x.svg", 0, 20),
+                "file:///home/user/x.svg");
 
         // and the grid answers through the cells, not through a table of its own
         // the grid itself: the same scan, over the cells the parser wrote
@@ -80,6 +100,13 @@ public final class LinksChecks {
     /** The first link of a screen, or {@code null}. */
     private static String only(String[] rows) {
         return only(rows, new boolean[rows.length]);
+    }
+
+    /** What the grid says about a cell, through its own scan. */
+    private static String clickOn(String text, int row, int col) {
+        Term t = new Term(80, 3);
+        Check.feed(t, text + "\r\n");
+        return t.plainLinkAt(col, row);
     }
 
     private static String only(String[] rows, boolean[] wrapped) {

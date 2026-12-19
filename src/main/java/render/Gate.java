@@ -890,11 +890,7 @@ public final class Gate {
         // what the check sees in the gap is the split's background — the same colour,
         // set by the same call.
         int x = sp.getDividerLocation();
-        int off = 0;
-        for (int dx = 0; dx < 4; dx++)
-            for (int y = 0; y < img.getHeight(); y++)
-                if ((img.getRGB(x + dx, y) & 0xFFFFFF) != want) off++;
-        eq("every pixel of the bar is the theme's grey", off, 0);
+        eq("every pixel of the bar is the theme's grey", bandGap(img, x, want), 0);
         is("and it is a dark grey, not the desktop's light one", (want & 0xFF) < 0x60 && (want & 0xFF) > 0x10);
         boolean noMetal = true;
         for (int dx = 0; dx < 4; dx++)
@@ -903,6 +899,41 @@ public final class Gate {
                 if (rgb == 0xFFFFFF || rgb == 0x6382BF || rgb == 0xFF00FF) noMetal = false;
             }
         is("no white, no Metal blue, no hole", noMetal);
+
+        // `B103`: the bar also says what it is. The cursor on the press, and the
+        // pointer standing on it is the one piece of chrome that answers without a
+        // click — here through the same seam a crossing uses, since no event can be
+        // dispatched to a component with no window.
+        is("and the bar wears the cursor that says it can be dragged",
+                ((javax.swing.plaf.basic.BasicSplitPaneUI) sp.getUI()).getDivider()
+                        .getCursor().getType() == java.awt.Cursor.E_RESIZE_CURSOR);
+        int lift = Chrome.mix(new Color(0x000000), new Color(0xD6D6D6), 0.55f).getRGB() & 0xFFFFFF;
+        is("the lift is further toward the ink than the bar itself", (lift & 0xFF) > (want & 0xFF));
+        Chrome.dividerHover(sp, true);
+        g = img.createGraphics();
+        g.setColor(new Color(0xFF00FF));
+        g.fillRect(0, 0, img.getWidth(), img.getHeight());
+        sp.paint(g);
+        g.dispose();
+        eq("the pointer on the bar lifts it", bandGap(img, x, lift), 0);
+        // the same answer asked twice is not a new frame; the crossing back puts it down
+        Chrome.dividerHover(sp, true);
+        Chrome.dividerHover(sp, false);
+        g = img.createGraphics();
+        g.setColor(new Color(0xFF00FF));
+        g.fillRect(0, 0, img.getWidth(), img.getHeight());
+        sp.paint(g);
+        g.dispose();
+        eq("and a pointer leaving puts it down", bandGap(img, x, want), 0);
+    }
+
+    /** Pixels of the bar that are not the colour it should be wearing. */
+    private static int bandGap(BufferedImage img, int x, int want) {
+        int off = 0;
+        for (int dx = 0; dx < 4; dx++)
+            for (int y = 0; y < img.getHeight(); y++)
+                if ((img.getRGB(x + dx, y) & 0xFFFFFF) != want) off++;
+        return off;
     }
 
     private static void thePopupWearsTheTheme() {

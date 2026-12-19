@@ -25,11 +25,14 @@ public final class MenuChecks {
 
         // the grid's is Rust's GRID_MENU, and its link row is the only one that
         // depends on where the pointer is (`B85`)
-        c.eq("the grid offers four rows", Chrome.GRID_MENU.size(), 4);
-        c.eq("copy, paste, link, tab",
-                String.join(",", Chrome.GRID_MENU), "Copy,Paste,Open link,New tab");
+        c.eq("the grid offers five rows", Chrome.GRID_MENU.size(), 5);
+        c.eq("copy, search, paste, link, tab",
+                String.join(",", Chrome.GRID_MENU),
+                "Copy,Search web,Paste,Open link,New tab");
+        c.is("the search sits right after the copy, where a reader looks for a copy",
+                Chrome.GRID_MENU.indexOf("Search web") == 1);
         c.is("the strip's and the grid's opening row are the same words",
-                Chrome.GRID_MENU.get(3).equals(Chrome.TAB_MENU.get(0)));
+                Chrome.GRID_MENU.get(4).equals(Chrome.TAB_MENU.get(0)));
         c.is("and the grid never offers a dialog", Chrome.GRID_MENU.stream().noneMatch(r -> r.endsWith("\u2026")));
         c.is("no grid row is blank", Chrome.GRID_MENU.stream().noneMatch(String::isBlank));
 

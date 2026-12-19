@@ -231,6 +231,22 @@ public final class Links {
             if (cut >= 0) domain = domain.substring(0, cut);
             return !local.isEmpty() && !domain.isEmpty();
         }
+        // `file://` is the one scheme whose common form has **no** authority: the
+        // path is absolute, so the `//` is followed directly by `/`. The authority
+        // test below would read that empty authority as a missing host and refuse
+        // the URI the whole ecosystem writes.
+        //
+        // The absolute form is also the only one the opener can resolve: the
+        // desktop turns a `file://` into a path when the `//` is followed by `/`
+        // and hands anything with a host to the browser, so underlining
+        // `file://host/path` here would promise a click that opens somewhere else.
+        if (scheme.startsWith("file://")) {
+            if (!rest.startsWith("/")) return false;
+            String path = rest.substring(1);
+            int cut = indexOfAny(path, "?#");
+            if (cut >= 0) path = path.substring(0, cut);
+            return !path.isEmpty();
+        }
         // authority: up to the path, without the `user:pass@` and the `:port`
         String auth = rest;
         int cut = indexOfAny(auth, "/?#");

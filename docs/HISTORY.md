@@ -2771,3 +2771,29 @@ window's list is ordered smallest first; and `--icon` writes byte-for-byte what
 the jar holds). `tools/install-check.sh` now asserts the rehearsal's icon too:
 the released entry names `tortty-java` and the theme really holds the drawing and
 its rasters.
+
+## 2026-12-18 — Four small answers (`B101`–`B104`)
+
+**Context.** Five gaps picked from the Rust side; the fourth candidate — `n`/`N` walking
+the last search in copy mode — was dropped before code: on the reference, with the live
+binary on `:154`, it does nothing in the ordinary path, because the search bar owns the
+keyboard while open and clears its query on close, so the mode walks a query that is
+already gone. A handler exists (`app.rs:5399`) and the document promises it; the promise
+is a defect in the reference, not a port gap, and the write-up was discarded on request.
+
+**Activities.** The usage text and the unknown word (`B101`): a word the program does not
+take is an error with the usage glued after it, exit `2` — before, it printed "ignoring
+arg" and opened a window; `-c` is `--config`, `--cols`/`--rows` clamp to one, and a value
+that is missing or unreadable says which option it was. `file://` links on its path, and
+the path has to be absolute (`B102`). The divider takes the resize cursor and the hover
+lift (`B103`), through `Hover`'s crossing rule, so an answer that did not move owes no
+frame. `util/Search` is the decision behind the menu's *Search web* row — the words as one
+query, 80 characters as the edge — so the row and the action read the same rule (`B104`).
+
+**Result.** Gate green: lint clean, platform seam holds, selftest 2321 checks, render-check
+161. The usage names `Platforms.current().configDir()`, not `XDG_CONFIG_HOME` — the first
+version of it tripped the platform gate. Live: `--help` prints and exits 0, `--bogus`
+prints the usage and exits 2, a `file:///tmp/x` link opens, a selection of 11 characters
+lights the search row and one of 100 dims it while *Copy* stays lit. One limit of the
+harness: a synthetic click never gives a popup the grab, so the row's pick is covered by
+the checks, not by a live run; keys reach the window only after `windowactivate --sync`.

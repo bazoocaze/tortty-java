@@ -65,6 +65,13 @@ public final class Main {
 
     public static void main(String[] args) {
         Cli.Opts o = Cli.Opts.parse(args);
+        // `-h`/`--help` answers with the usage; a wrong option answers with the
+        // usage glued to the complaint and leaves with 2 (`B101`). Both leave
+        // before AWT, like `--version`.
+        if (o.error != null) {
+            System.out.println(o.error);
+            System.exit(Cli.exitCode(o.error));
+        }
         // `--version` is the one flag that answers and leaves: no AWT, no state
         if (o.version) {
             System.out.println("tortty-java " + Cli.version());
@@ -664,15 +671,25 @@ public final class Main {
             JMenuItem copy = new JMenuItem(ui.Chrome.GRID_MENU.get(0));
             copy.setEnabled(t.panel.hasSelection());
             copy.addActionListener(a -> { t.panel.copySelectionNow(); focusTerminal(); });
-            JMenuItem paste = new JMenuItem(ui.Chrome.GRID_MENU.get(1));
+            // `B104`: the selection's words, when they are a query. Read at the click,
+            // like every other row here.
+            String query = util.Search.query(t.panel.selectionText());
+            JMenuItem web = new JMenuItem(ui.Chrome.GRID_MENU.get(1));
+            web.setEnabled(query != null);
+            web.addActionListener(a -> {
+                if (query != null) t.panel.open(util.Search.url(query));
+                focusTerminal();
+            });
+            JMenuItem paste = new JMenuItem(ui.Chrome.GRID_MENU.get(2));
             paste.setEnabled(clipboardHasText());
             paste.addActionListener(a -> { t.panel.pasteClipboardNow(); focusTerminal(); });
-            JMenuItem open = new JMenuItem(ui.Chrome.GRID_MENU.get(2));
+            JMenuItem open = new JMenuItem(ui.Chrome.GRID_MENU.get(3));
             open.setEnabled(link != null);
             open.addActionListener(a -> { if (link != null) t.panel.open(link); focusTerminal(); });
-            JMenuItem neu = new JMenuItem(ui.Chrome.GRID_MENU.get(3));
+            JMenuItem neu = new JMenuItem(ui.Chrome.GRID_MENU.get(4));
             neu.addActionListener(a -> { newTab(w, cwdOf(t), false); focusTerminal(); });
             m.add(copy);
+            m.add(web);
             m.add(paste);
             m.add(open);
             m.add(ui.Chrome.rule(theme.bg, theme.fg));
