@@ -5,11 +5,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The two handlers a terminal is expected to answer on Linux: `SIGUSR1` dumps the
- * state and `SIGTERM` dumps and leaves. Both are installed apart from each other,
- * so a `USR1` this JVM will not take cannot cost the `TERM` handler as well — the
- * runnables only queue the work, because reading the grid and the state of every
- * tab is the event loop's business, not a signal's.
+ * The four handlers a terminal is expected to answer on Linux: `SIGUSR1` dumps
+ * the state, `SIGTERM` dumps and leaves, and `SIGHUP`/`SIGINT` leave cleanly
+ * without a dump. Each is installed apart from the others, so a signal this JVM
+ * will not take cannot cost the rest — the runnables only queue the work,
+ * because reading the grid and the state of every tab is the event loop's
+ * business, not a signal's.
  *
  * <p>{@code sun.misc.Signal} is the JDK's own way in and is not supported on every
  * system: an implementation that has no such signals answers with an empty list
@@ -19,8 +20,8 @@ final class LinuxSignals {
 
     private LinuxSignals() {}
 
-    static List<String> install(Runnable dump, Runnable quit) {
-        List<String> installed = new ArrayList<>(2);
+    static List<String> install(Runnable dump, Runnable quit, Runnable quitQuiet) {
+        List<String> installed = new ArrayList<>(4);
         try {
             sun.misc.Signal.handle(new sun.misc.Signal("USR1"), sig -> dump.run());
             installed.add("USR1");
@@ -37,6 +38,18 @@ final class LinuxSignals {
             installed.add("TERM");
         } catch (Throwable e) {
             System.err.println("tortty-java: SIGTERM: " + e);
+        }
+        try {
+            sun.misc.Signal.handle(new sun.misc.Signal("HUP"), sig -> quitQuiet.run());
+            installed.add("HUP");
+        } catch (Throwable e) {
+            System.err.println("tortty-java: SIGHUP: " + e);
+        }
+        try {
+            sun.misc.Signal.handle(new sun.misc.Signal("INT"), sig -> quitQuiet.run());
+            installed.add("INT");
+        } catch (Throwable e) {
+            System.err.println("tortty-java: SIGINT: " + e);
         }
         return installed;
     }

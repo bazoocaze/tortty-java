@@ -38,7 +38,7 @@ public class Unimplemented implements Platform {
 
     @Override public float defaultDpi() { return 0f; }
 
-    @Override public List<String> installSignals(Runnable dump, Runnable quit) { return List.of(); }
+    @Override public List<String> installSignals(Runnable dump, Runnable quit, Runnable quitQuiet) { return List.of(); }
 
     @Override public String shell(String wanted) { return null; }
 

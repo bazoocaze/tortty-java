@@ -77,13 +77,14 @@ public interface Platform {
     float defaultDpi();
 
     /**
-     * Installs the handlers a terminal is expected to answer — a dump request and
-     * a polite exit. Each runnable is called on the handler's own thread, so the
-     * caller queues the work.
+     * Installs the handlers a terminal is expected to answer: a dump request,
+     * an exit that writes the dump first, and a clean exit that writes none.
+     * Each runnable is called on the handler's own thread, so the caller
+     * queues the work.
      *
      * @return the names of the handlers that were actually installed
      */
-    List<String> installSignals(Runnable dump, Runnable quit);
+    List<String> installSignals(Runnable dump, Runnable quit, Runnable quitQuiet);
 
     /**
      * The shell to run: the one asked for when it exists, else the one the

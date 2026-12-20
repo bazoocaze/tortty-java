@@ -45,7 +45,7 @@ platform/
 | `openPty(spec)` | a Unix pty through pty4j, with `TIOCSWINSZ` written through JNA for the pixel half | Windows: **ConPTY** (`CreatePseudoConsole`, 1809+), a named pipe instead of the master fd, and a different set of ioctls |
 | pixels of the window | `TIOCSWINSZ`/`TIOCGWINSZ` (`0x5414`/`0x5413`) | macOS: the same struct, different numbers (`0x80087467`/`0x40087468`) |
 | `defaultDpi()` | the X11 toolkit answers `gnome.Xft/DPI` (1024ths), then `Xft.dpi`, then 0 | macOS: `apple.awt.contentScaleFactor`. Windows: the toolkit's own scaling |
-| `installSignals(dump, quit)` | `SIGUSR1` dumps, `SIGTERM` dumps and leaves, through `sun.misc.Signal` | Windows: neither exists; the seam answers with an empty list |
+| `installSignals(dump, quit, quitQuiet)` | `SIGUSR1` dumps and stays, `SIGTERM` dumps and leaves, `SIGHUP`/`SIGINT` leave cleanly without a dump, through `sun.misc.Signal` | Windows: none exists; the seam answers with an empty list |
 | `configDir()` / `stateDir()` | `$XDG_CONFIG_HOME`/`$XDG_STATE_HOME`, else `~/.config` and `~/.local/state` | Windows: `%APPDATA%`, `%LOCALAPPDATA%`. macOS: `~/Library/Application Support` |
 | `runtimeDir()` | `$XDG_RUNTIME_DIR`, else the caller's `/tmp` | macOS: no such thing; `TMPDIR` is the socket's home |
 | `shell(wanted)` / `command(line)` | `$SHELL`, `$PATH`, `/bin/sh`, and `sh -c` | Windows: `%COMSPEC%` and `cmd /c` |

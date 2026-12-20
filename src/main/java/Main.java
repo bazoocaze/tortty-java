@@ -3134,14 +3134,17 @@ public final class Main {
         }
 
         /**
-         * A dump request and a polite exit, as in Rust. The platform installs what
-         * its system offers; this only says what to do, queued, because reading the
-         * grid and the state of every tab is the event loop's business and not a
-         * signal's.
+         * The signal handlers, as in Rust: a dump request, a polite exit that
+         * dumps first, and a quiet exit that writes the session without a dump.
+         * The platform installs what its system offers; this only says what to
+         * do, queued, because reading the grid and the state of every tab is the
+         * event loop's business and not a signal's.
          */
         private void installSignals() {
-            plat.installSignals(() -> SwingUtilities.invokeLater(this::dump),
-                    () -> requestQuit("SIGTERM"));
+            plat.installSignals(
+                    () -> SwingUtilities.invokeLater(this::dump),
+                    () -> requestQuit("SIGTERM"),
+                    () -> requestQuit("signal"));
         }
 
         /**
@@ -3184,8 +3187,9 @@ public final class Main {
          * The one way out of the window: the children are hung up and
          * drained first (`B48` in the Rust version), so their last words land in
          * the snapshot, and only then
-         * the process leaves. The close button, `quit` on the socket, `SIGTERM`
-         * and `--quit-after` all end here, so no path can skip the picture.
+         * the process leaves. The close button, `quit` on the socket, the signals
+         * that ask for an exit and `--quit-after` all end here, so no path can
+         * skip the picture; a signal that only asks to leave writes no dump.
          */
         private void quitNow(String why) {
             quitting = true;

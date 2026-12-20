@@ -13,8 +13,8 @@ import platform.PtySpec;
  * <p>Everything here is a syscall, a path or a toolkit property that has no
  * portable answer: `/proc` for a child's directory and a process name, `SIGHUP`
  * for the hangup a terminal owes its child, a pty for the wire, the X11 desktop
- * properties for the dots per inch, and `SIGUSR1`/`SIGTERM` for the two things a
- * user expects to be able to do to it from a shell.
+ * properties for the dots per inch, and `SIGUSR1`/`SIGTERM`/`SIGHUP`/`SIGINT`
+ * for the things a user expects to be able to do to it from a shell.
  *
  * <p>Wayland is served by the same implementation: the dots per inch come from the
  * toolkit either way, and nothing else here is X11's.
@@ -64,8 +64,8 @@ public final class Linux implements Platform {
         return 0f;
     }
 
-    @Override public List<String> installSignals(Runnable dump, Runnable quit) {
-        return LinuxSignals.install(dump, quit);
+    @Override public List<String> installSignals(Runnable dump, Runnable quit, Runnable quitQuiet) {
+        return LinuxSignals.install(dump, quit, quitQuiet);
     }
 
     /**

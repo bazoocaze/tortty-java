@@ -2868,3 +2868,26 @@ Live smoke checks: `--version --bogus` prints version and exits 0, `--cols -0` e
 `--help` shows 17/auto/desktop dpi; divider hover lifts on crossing, survives a config
 reload under the pointer and returns to base on leave; a card hover after a workspace
 move is cleared rather than left on another workspace.
+
+## 2026-12-19 — SIGHUP and SIGINT exit cleanly without a dump
+
+**Context.** A terminal that is gone — its session closed, or `kill -INT` from outside —
+should spend its last moments saving the session, not writing a dump nobody will read.
+Only `SIGUSR1` (dump and stay) and `SIGTERM` (dump and leave) need the post-mortem; the
+reference answers the four signals with two behaviours, and Java had only the dump pair,
+falling to the JVM's abrupt exit for the other two.
+
+**Activities.** `Platform.installSignals` takes three runnables (`dump`, `quit`,
+`quitQuiet`), with `Unimplemented` still answering an empty list for Windows/macOS.
+`LinuxSignals` installs four handlers, each in its own `try/catch` and a pre-sized list:
+`USR1` dumps, `TERM` dumps then quits, `HUP` and `INT` call `quitQuiet`. `Main.App`
+routes the quiet pair through `requestQuit("signal")`, keeping the existing `quitNow`
+farewell — children hung up and drained, last words photographed, session saved — while
+skipping `dump()`; the `SIGTERM` reason label stays. `PlatformChecks` follows the
+three-lambda signature; `PORTABILITY.md` documents it and `FEATURES.md` states the four
+behaviours.
+
+**Result.** Gate green at 0.0.37: lint clean, platform seam holds, selftest 2343 checks,
+render-check 164. Manual Xvfb probe: HUP and INT exited 0 with `window.json` written, no
+dump and `quit: signal` in the log; TERM exited 0 with dump and state and `quit: SIGTERM`;
+USR1 wrote the dump while staying alive, then TERM wrote it again and saved the state.

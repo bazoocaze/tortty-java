@@ -86,7 +86,7 @@ public final class PlatformChecks {
             c.eq(name + " has no cwd to give", p.knownCwd(1), null);
             c.is(name + " cannot hang anything up", !p.hangup(1));
             c.is(name + " has no dpi", p.defaultDpi() == 0f);
-            c.is(name + " installs no signals", p.installSignals(() -> { }, () -> { }).isEmpty());
+            c.is(name + " installs no signals", p.installSignals(() -> { }, () -> { }, () -> { }).isEmpty());
             c.is(name + " has no shell", p.shell(null) == null);
             boolean refused = false;
             try {

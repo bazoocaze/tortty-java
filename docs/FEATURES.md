@@ -775,7 +775,8 @@ what the hot reload watches.
 - `--dump-to FILE` (default `/tmp/tortty-dump.txt`) writes the text of every
   tab — workspace/tab headers when there is more than one, the last 40 lines of
   each scrollback, and the viewport header with the history offset and the
-  background mark. `SIGUSR1` writes it; `SIGTERM` writes it and leaves cleanly.
+  background mark. `SIGUSR1` writes it; `SIGTERM` writes it and exits cleanly;
+  `SIGHUP`/`SIGINT` exit cleanly without a dump; every exit saves the session.
 - `tools/imgtest.py` (not part of the terminal) sends a kitty image to the
   terminal it runs in: `png`, `rgba`, `file`, `chunked`, `scroll`, `query`,
   `delete`.
