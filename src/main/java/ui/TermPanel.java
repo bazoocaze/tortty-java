@@ -8,7 +8,6 @@ import term.WcWidth;
 import term.KittyImages;
 import term.Placeholder;
 import term.Selection;
-import term.Sixel;
 import render.FrameGate;
 import prof.Prof;
 import pty.ChildPty;
@@ -83,6 +82,18 @@ public final class TermPanel extends JPanel implements KeyListener {
     private final Pictures pictures = new Pictures();
     /** Where a copy goes; the toolkit unless a check says otherwise (`B94`). */
     private java.util.function.BiPredicate<Boolean, String> clipWriter = this::awtClipboard;
+    /** Where an image copy goes; CLIPBOARD as image/png unless a check says otherwise. */
+    private java.util.function.Predicate<byte[]> imageClipWriter = this::awtClipboardImage;
+    /** The `image/png` flavor the clipboard advertises (an InputStream of PNG bytes). */
+    private static final java.awt.datatransfer.DataFlavor PNG_FLAVOR = pngFlavor();
+
+    private static java.awt.datatransfer.DataFlavor pngFlavor() {
+        try {
+            return new java.awt.datatransfer.DataFlavor("image/png;class=java.io.InputStream");
+        } catch (ClassNotFoundException e) {
+            return null;
+        }
+    }
     /**
      * The button whose press we consumed for ourselves — the menu, a link, the
      * middle paste (`B99`, Rust `B88`): it takes its own release with it, or a
@@ -429,6 +440,15 @@ public final class TermPanel extends JPanel implements KeyListener {
         this.clipWriter = w == null ? this::awtClipboard : w;
     }
 
+    /**
+     * Rehearsal for an image copy: the app always uses the toolkit's CLIPBOARD;
+     * a check replaces this so the bytes and the failure can be seen without a
+     * display, as with {@link #setClipWriter}.
+     */
+    public void setImageClipWriter(java.util.function.Predicate<byte[]> w) {
+        this.imageClipWriter = w == null ? this::awtClipboardImage : w;
+    }
+
     public void setTheme(Theme t) {
         this.theme = t;
         colorCache.clear();
@@ -506,9 +526,12 @@ public final class TermPanel extends JPanel implements KeyListener {
 
     /** The `OSC 8` link at a pixel, or {@code null} — what "Open link" acts on. */
     public String linkAt(int px, int py) {
-        int x = Math.max(0, Math.min(term.cols - 1, (px - padding) / Math.max(1, cellW())));
-        int y = Math.max(0, Math.min(term.rows - 1, (py - padding) / Math.max(1, cellH())));
-        return linkAtCell(term.plainLinkCells(), x, y);
+        return linkAtCell(term.plainLinkCells(), cellCol(px), cellRow(py));
+    }
+
+    /** The picture under panel pixel (px, py), as the click sees it. */
+    public KittyImages.Target imageAt(int px, int py) {
+        return term.imageTarget(cellCol(px), cellRow(py));
     }
 
     /** Opens a link the way a Ctrl+click does, so the menu and the mouse agree. */
@@ -1802,49 +1825,14 @@ public final class TermPanel extends JPanel implements KeyListener {
     }
 
     private java.awt.image.BufferedImage decodeImage(KittyImages.Image img) {
-        if (img.format == KittyImages.FMT_SIXEL || img.format == KittyImages.FMT_SIXEL_ALPHA) {
-            // `P2=0` puts the terminal's own background behind the picture;
-            // `P2=1` leaves it transparent. This is the only layer that knows
-            // which colour that is, which is why the stream is decoded here.
-            int[] under = img.format == KittyImages.FMT_SIXEL
-                    ? new int[] { (theme.bg >> 16) & 0xff, (theme.bg >> 8) & 0xff, theme.bg & 0xff }
-                    : null;
-            Sixel.Raster r = Sixel.decode(img.data, under, new int[] { img.width, img.height });
-            if (r == null) return null;
-            return decode(r.rgba(), KittyImages.FMT_RGBA, r.width(), r.height());
-        }
-        return decode(img.data, img.format, img.width, img.height);
+        // `P2=0` puts the terminal's own background behind the picture;
+        // `P2=1` leaves it transparent. The panel owns the theme's background,
+        // which is why the codec asks for it.
+        return ImageClip.imageOf(img, theme.bg);
     }
 
     private static java.awt.image.BufferedImage decodeFrame(KittyImages.Frame fr) {
-        return decode(fr.data, fr.format, fr.width, fr.height);
-    }
-
-    private static java.awt.image.BufferedImage decode(byte[] data, int format, int w, int h) {
-        try {
-            if (format == KittyImages.FMT_PNG) {
-                return javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(data));
-            }
-            boolean rgba = format == KittyImages.FMT_RGBA;
-            int bpp = rgba ? 4 : 3;
-            if ((long) w * h * bpp > data.length) return null;
-            java.awt.image.BufferedImage bi =
-                    new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-            int[] row = new int[w];
-            for (int y = 0; y < h; y++) {
-                int off = y * w * bpp;
-                for (int x = 0; x < w; x++) {
-                    int i = off + x * bpp;
-                    int r = data[i] & 0xff, g = data[i + 1] & 0xff, b = data[i + 2] & 0xff;
-                    int alpha = rgba ? (data[i + 3] & 0xff) : 255;
-                    row[x] = (alpha << 24) | (r << 16) | (g << 8) | b;
-                }
-                bi.setRGB(0, y, w, 1, row, 0, w);
-            }
-            return bi;
-        } catch (Exception e) {
-            return null;
-        }
+        return ImageClip.decode(fr.data, fr.format, fr.width, fr.height);
     }
 
     private void repaintCursorRow() {        if (term.viewOff() == 0 && term.cy >= 0 && term.cy < term.rows) {
@@ -1853,15 +1841,19 @@ public final class TermPanel extends JPanel implements KeyListener {
         }
     }
 
-    private int cellX(MouseEvent e) {
+    private int cellCol(int px) {
         return Math.max(0, Math.min(term.cols - 1,
-                (e.getX() - padding) / Math.max(1, cellW())));
+                (px - padding) / Math.max(1, cellW())));
     }
 
-    private int cellY(MouseEvent e) {
+    private int cellRow(int py) {
         return Math.max(0, Math.min(term.rows - 1,
-                (e.getY() - padding) / Math.max(1, cellH())));
+                (py - padding) / Math.max(1, cellH())));
     }
+
+    private int cellX(MouseEvent e) { return cellCol(e.getX()); }
+
+    private int cellY(MouseEvent e) { return cellRow(e.getY()); }
 
     private boolean insideGrid(MouseEvent e) {
         int x = e.getX() - padding, y = e.getY() - padding;
@@ -2188,6 +2180,88 @@ public final class TermPanel extends JPanel implements KeyListener {
         } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    /**
+     * Puts a PNG on the system CLIPBOARD as {@code image/png} only (never
+     * PRIMARY); false when there is no display or the toolkit refuses. The
+     * {@code imageFlavor} beside it lets another Java program read the picture
+     * without going through the PNG bytes. No text fallback.
+     */
+    private boolean awtClipboardImage(byte[] png) {
+        if (png == null || PNG_FLAVOR == null) return false;
+        try {
+            java.awt.datatransfer.Clipboard cb =
+                    java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
+            if (cb == null) return false;
+            java.awt.datatransfer.Transferable tr = new java.awt.datatransfer.Transferable() {
+                private final java.awt.datatransfer.DataFlavor[] flavors = {
+                        PNG_FLAVOR, java.awt.datatransfer.DataFlavor.imageFlavor
+                };
+
+                @Override public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() {
+                    return flavors.clone();
+                }
+
+                @Override public boolean isDataFlavorSupported(
+                        java.awt.datatransfer.DataFlavor f) {
+                    return PNG_FLAVOR.equals(f)
+                            || java.awt.datatransfer.DataFlavor.imageFlavor.equals(f);
+                }
+
+                @Override public Object getTransferData(java.awt.datatransfer.DataFlavor f)
+                        throws java.awt.datatransfer.UnsupportedFlavorException, java.io.IOException {
+                    if (PNG_FLAVOR.equals(f)) {
+                        return new java.io.ByteArrayInputStream(png);
+                    }
+                    if (java.awt.datatransfer.DataFlavor.imageFlavor.equals(f)) {
+                        return ImageClip.decode(png, KittyImages.FMT_PNG, 0, 0);
+                    }
+                    throw new java.awt.datatransfer.UnsupportedFlavorException(f);
+                }
+            };
+            cb.setContents(tr, null);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Copies the picture a click targeted: the whole picture, or the part the
+     * view really shows ({@code visibleOnly}). Re-reads the image and its
+     * placement at action time, so a picture deleted while the menu was open
+     * says so instead of copying stale bytes, and reports every outcome through
+     * the notice path. A failure here never marks the picture refused: it is a
+     * copy failure, not a paint failure.
+     */
+    public void copyImage(KittyImages.Target target, boolean visibleOnly) {
+        if (target == null) return;
+        KittyImages.Image img = term.images.image(target.imageId());
+        if (img == null || !term.images.shown(target.imageId())) {
+            tell("Copy image", "the picture is no longer on the screen", Toast.Sev.WARN);
+            return;
+        }
+        int[] rect = visibleOnly
+                ? new int[] {target.sx(), target.sy(), target.sw(), target.sh()}
+                : null;
+        ImageClip.Encoded enc = ImageClip.pngBytes(img, rect, theme.bg);
+        if (enc == null) {
+            tell("Copy image", "the picture did not decode", Toast.Sev.WARN);
+            return;
+        }
+        double mb = enc.png().length / (1024.0 * 1024.0);
+        if (ImageClip.tooBig(enc.png().length)) {
+            tell("Copy image", String.format(java.util.Locale.ROOT,
+                    "%.1f MB is past the clipboard's limit of 16 MB", mb), Toast.Sev.ERR);
+            return;
+        }
+        if (!imageClipWriter.test(enc.png())) {
+            tell("Copy image", Clip.GONE, Toast.Sev.WARN);
+            return;
+        }
+        tell("Image copied", String.format(java.util.Locale.ROOT,
+                "PNG %d\u00d7%d, %.1f MB", enc.width(), enc.height(), mb), Toast.Sev.OK);
     }
 
     /**

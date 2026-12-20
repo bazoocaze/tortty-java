@@ -39,6 +39,7 @@ public final class Suites {
         l.add(new Area("placeholder", PlaceholderChecks::run));
         l.add(new Area("sixel", SixelChecks::run));
         l.add(new Area("pictures", PicturesChecks::run));
+        l.add(new Area("imgcopy", ImageCopyChecks::run));
         l.add(new Area("click", ClickChecks::run));
         l.add(new Area("hover", HoverChecks::run));
         l.add(new Area("emoji", EmojiChecks::run));

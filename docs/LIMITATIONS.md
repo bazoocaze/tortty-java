@@ -77,6 +77,11 @@ reused.
   `PtyProcess` that is not the Unix one, leaves both at 0: a client that measures
   the window in pixels (`kitten icat`) refuses to draw, while `CSI 14/16 t` still
   answers, so a client with another way in is not stuck.
+- **`L26` — picture copying has the clipboard's and the protocol's own edges.**
+  A PNG past the measured X maximum request size (16 777 212 bytes) is refused
+  on the CLIPBOARD instead of being truncated; virtual `U=1` placeholder cells
+  have no click target; and copying an animation copies its root frame, not the
+  frame on screen.
 
 ## Scope (decision, not lack)
 

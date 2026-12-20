@@ -49,7 +49,9 @@ public final class Chrome {
      * The grid's menu (`B85`), as Rust's `GRID_MENU`: what a cell can do —
      * copy what is selected, paste, follow the link it holds, open a tab. The
      * link row is only ever usable over a link, so the rows are decided at the
-     * click and not here.
+     * click and not here; the picture rows are left out when no picture is
+     * under the click ({@link #gridRows}), not dimmed, because the box is as
+     * tall as its list.
      *
      * <p>{@code Search web} (`B104`) belongs to the list and not to a case of its
      * own: Rust's {@code grid_rows} puts the extras right after {@code Copy}, where
@@ -59,6 +61,29 @@ public final class Chrome {
      */
     public static final java.util.List<String> GRID_MENU =
             java.util.List.of("Copy", "Search web", "Paste", "Open link", "New tab");
+
+    /** The grid menu's whole-picture row, added only over a picture. */
+    public static final String COPY_IMAGE = "Copy image";
+
+    /** The grid menu's visible-part row, added only when the view cuts the picture. */
+    public static final String COPY_VISIBLE = "Copy visible part";
+
+    /**
+     * The grid's menu rows at the click: the base list with the picture rows
+     * right after {@code Copy}. {@code Copy image} is offered whenever there is
+     * a picture; {@code Copy visible part} only when the view cuts it
+     * ({@code whole} is false), since two rows that copy the same pixels lie
+     * about what the second one does. The result is immutable.
+     */
+    public static java.util.List<String> gridRows(boolean picture, boolean whole) {
+        java.util.ArrayList<String> rows = new java.util.ArrayList<>(GRID_MENU);
+        if (picture) {
+            int at = rows.indexOf("Copy") + 1;
+            rows.add(at, COPY_IMAGE);
+            if (!whole) rows.add(at + 1, COPY_VISIBLE);
+        }
+        return java.util.List.copyOf(rows);
+    }
 
     /**
      * A workspace card's menu (`B83`), as Rust's `CARD_MENU`: five rows, the two

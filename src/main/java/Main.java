@@ -10,6 +10,7 @@ import java.awt.Toolkit;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import config.Keymap;
+import term.KittyImages;
 import term.Notif;
 import term.Selection;
 import platform.Platform;
@@ -653,11 +654,15 @@ public final class Main {
 
         /**
          * The grid's menu (`B85`, `B104`): Rust's `GRID_MENU` — copy, search web,
-         * paste, open link, new tab. The rows are decided **at the click**, the
-         * way Rust keeps them with the click: copy needs a selection, search web
-         * needs a selection whose query is valid (dimmed otherwise), paste needs
-         * text in the clipboard, open link needs an `OSC 8` target under the
-         * pointer, and a row that cannot act is dimmed instead of lying.
+         * paste, open link, new tab, plus the conditional picture rows right
+         * after {@code Copy}. The rows are decided **at the click**, the way Rust
+         * keeps them with the click: copy needs a selection, search web needs a
+         * selection whose query is valid (dimmed otherwise), paste needs text in
+         * the clipboard, open link needs an `OSC 8` target under the pointer,
+         * and a row that cannot act is dimmed instead of lying. The picture
+         * rows are absent when no picture is under the click (virtual `U=1`
+         * placements are never targets), and {@code Copy visible part} appears
+         * only when the view cuts the picture.
          *
          * The grid belongs to the child when it asked for the mouse: then a
          * right-click is the child's and `Shift` asks for ours, the same rule the
@@ -668,33 +673,52 @@ public final class Main {
         private boolean gridMenu(Workspace w, Tab t, MouseEvent e) {
             if (!(e.isShiftDown() || t.term.mouseMode == 0)) return false;
             String link = t.panel.linkAt(e.getX(), e.getY());
-            JPopupMenu m = new JPopupMenu();
-            JMenuItem copy = new JMenuItem(ui.Chrome.GRID_MENU.get(0));
-            copy.setEnabled(t.panel.hasSelection());
-            copy.addActionListener(a -> { t.panel.copySelectionNow(); focusTerminal(); });
             // `B104`: the selection's words, when they are a query. Read at the click,
             // like every other row here.
             String query = util.Search.query(t.panel.selectionText());
-            JMenuItem web = new JMenuItem(ui.Chrome.GRID_MENU.get(1));
-            web.setEnabled(query != null);
-            web.addActionListener(a -> {
-                if (query != null) t.panel.open(util.Search.url(query));
-                focusTerminal();
-            });
-            JMenuItem paste = new JMenuItem(ui.Chrome.GRID_MENU.get(2));
-            paste.setEnabled(clipboardHasText());
-            paste.addActionListener(a -> { t.panel.pasteClipboardNow(); focusTerminal(); });
-            JMenuItem open = new JMenuItem(ui.Chrome.GRID_MENU.get(3));
-            open.setEnabled(link != null);
-            open.addActionListener(a -> { if (link != null) t.panel.open(link); focusTerminal(); });
-            JMenuItem neu = new JMenuItem(ui.Chrome.GRID_MENU.get(4));
-            neu.addActionListener(a -> { newTab(w, cwdOf(t), false); focusTerminal(); });
-            m.add(copy);
-            m.add(web);
-            m.add(paste);
-            m.add(open);
-            m.add(ui.Chrome.rule(theme.bg, theme.fg));
-            m.add(neu);
+            KittyImages.Target image = t.panel.imageAt(e.getX(), e.getY());
+            JPopupMenu m = new JPopupMenu();
+            for (String row : ui.Chrome.gridRows(image != null,
+                    image != null && image.whole())) {
+                if (row.equals("New tab")) m.add(ui.Chrome.rule(theme.bg, theme.fg));
+                JMenuItem item = new JMenuItem(row);
+                switch (row) {
+                    case "Copy" -> {
+                        item.setEnabled(t.panel.hasSelection());
+                        item.addActionListener(a -> { t.panel.copySelectionNow(); focusTerminal(); });
+                    }
+                    case "Copy image" -> {
+                        item.addActionListener(a -> { t.panel.copyImage(image, false); focusTerminal(); });
+                    }
+                    case "Copy visible part" -> {
+                        item.addActionListener(a -> { t.panel.copyImage(image, true); focusTerminal(); });
+                    }
+                    case "Search web" -> {
+                        item.setEnabled(query != null);
+                        item.addActionListener(a -> {
+                            if (query != null) t.panel.open(util.Search.url(query));
+                            focusTerminal();
+                        });
+                    }
+                    case "Paste" -> {
+                        item.setEnabled(clipboardHasText());
+                        item.addActionListener(a -> { t.panel.pasteClipboardNow(); focusTerminal(); });
+                    }
+                    case "Open link" -> {
+                        item.setEnabled(link != null);
+                        item.addActionListener(a -> {
+                            if (link != null) t.panel.open(link);
+                            focusTerminal();
+                        });
+                    }
+                    case "New tab" -> {
+                        item.addActionListener(a -> { newTab(w, cwdOf(t), false); focusTerminal(); });
+                    }
+                    default -> {
+                    }
+                }
+                m.add(item);
+            }
             ui.Chrome.menuSized(m);
             m.show(t.panel, e.getX(), e.getY());
             return true;

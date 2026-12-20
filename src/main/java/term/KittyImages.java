@@ -220,7 +220,41 @@ public final class KittyImages {
             this.sh = sh;
             this.placeholder = placeholder;
         }
+
+        /**
+         * The source rectangle, in image pixels, the viewport of {@code cols ×
+         * rows} really shows of this placement, with history offset {@code
+         * viewOff} (0 = live bottom). The view shows buffer rows
+         * {@code [-viewOff, rows - viewOff)} and columns {@code [0, cols)}; the
+         * placement's crop is cut by that intersection, cell by cell, with no
+         * pixel nudge. An empty intersection answers {@code {sx, sy, 0, 0}}.
+         *
+         * @return {@code {x, y, width, height}} in image pixels
+         */
+        public int[] visible(int cols, int rows, int viewOff) {
+            long viewTop = -(long) viewOff;
+            long top = Math.max(line, viewTop);
+            long bottom = Math.min((long) line + Math.max(1, this.rows),
+                    (long) rows - viewOff);
+            long left = col;
+            long right = Math.min((long) col + Math.max(1, this.cols), (long) cols);
+            if (bottom <= top || right <= left) return new int[] {sx, sy, 0, 0};
+            long seenR = bottom - top;
+            long offR = top - line;
+            long offC = left - col;
+            long seenC = right - left;
+            long ofC = Math.max(1, this.cols);
+            long ofR = Math.max(1, this.rows);
+            long xAt = sx + (long) sw * offC / ofC;
+            long yAt = sy + (long) sh * offR / ofR;
+            long xSize = Math.max(1, (long) sw * seenC / ofC);
+            long ySize = Math.max(1, (long) sh * seenR / ofR);
+            return new int[] {(int) xAt, (int) yAt, (int) xSize, (int) ySize};
+        }
     }
+
+    /** The part of one image a click asks to copy, and whether it is the whole picture. */
+    public record Target(int imageId, int sx, int sy, int sw, int sh, boolean whole) {}
 
     /**
      * The virtual placement ({@code U=1}) a placeholder cell asks for: the one
@@ -514,6 +548,44 @@ public final class KittyImages {
                 .comparingInt((Placement p) -> p.z)
                 .thenComparingInt(p -> p.imageId)); // stable, so arrival last
         return out;
+    }
+
+    /** Topmost non-placeholder placement painted at this view cell, or null. */
+    public Placement placementAt(int col, int line) {
+        Placement top = null;
+        for (Placement p : paintOrder()) { // ascending: later = on top
+            if (p.placeholder) continue;
+            long right = (long) p.col + Math.max(1, p.cols);
+            long bottom = (long) p.line + Math.max(1, p.rows);
+            if (col >= p.col && col < right && line >= p.line && line < bottom) top = p;
+        }
+        return top;
+    }
+
+    /**
+     * The image target at a view cell: what a right click on the grid copies.
+     * {@code viewRow} is the screen row; the placement's buffer line is
+     * {@code viewRow - viewOff}, the inverse of what the painter draws.
+     */
+    public Target targetAtView(int viewCol, int viewRow, int cols, int rows, int viewOff) {
+        long line = (long) viewRow - viewOff;
+        if (line < Integer.MIN_VALUE || line > Integer.MAX_VALUE) return null;
+        Placement p = placementAt(viewCol, (int) line);
+        if (p == null) return null;
+        Image img = images.get(p.imageId);
+        if (img == null) return null;
+        int[] v = p.visible(cols, rows, viewOff);
+        boolean whole = v[0] == 0 && v[1] == 0
+                && v[2] == img.width && v[3] == img.height;
+        return new Target(p.imageId, v[0], v[1], v[2], v[3], whole);
+    }
+
+    /** Whether the image still has a non-virtual placement on the grid. */
+    public boolean shown(int imageId) {
+        for (Placement p : placements) {
+            if (!p.placeholder && p.imageId == imageId) return true;
+        }
+        return false;
     }
 
     public Image image(int id) { return images.get(id); }

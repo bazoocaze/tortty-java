@@ -2891,3 +2891,41 @@ behaviours.
 render-check 164. Manual Xvfb probe: HUP and INT exited 0 with `window.json` written, no
 dump and `quit: signal` in the log; TERM exited 0 with dump and state and `quit: SIGTERM`;
 USR1 wrote the dump while staying alive, then TERM wrote it again and saved the state.
+
+## 2026-12-20 — copy a picture out of the grid
+
+**Context.** The reference terminal lets a right click on a picture copy it out
+(`Rust B100`, commits `b111926`, `1f28402`, `7574c2f`), whole or only the part
+the view shows, as a PNG on the clipboard. Java had only the picture placement
+model and the painter's private decode; no visible-rectangle query, no click
+target, no image clipboard path.
+
+**Activities.** `KittyImages.Placement.visible(cols, rows, viewOff)` cuts the
+source crop by the viewport, history offset included, with the cell-exact
+fraction rule; `placementAt` picks the topmost non-placeholder placement in the
+painter's `paintOrder`, and `targetAtView`/`Term.imageTarget` report the target
+with its visible rectangle and whether it is the whole picture. The new
+`ui/ImageClip` is the one codec shared by the screen and the copy: it decodes
+test-pattern PNGs through ImageIO and raw RGB/RGBA by hand, decodes sixels
+against the theme background, crops only inside the source, encodes PNG, and
+returns the exact arriving bytes for a whole PNG (still refusing one whose bytes
+do not decode). `TermPanel.copyImage` re-reads the image and its placement at
+action time, puts `image/png` on the system CLIPBOARD only (plus AWT's
+`imageFlavor`; never PRIMARY, no text fallback), refuses past 16 777 212 bytes,
+and reports success/failure through the existing toast path without marking the
+picture refused. `Chrome.gridRows` adds `Copy image` and, when cut, `Copy
+visible part` right after `Copy`; `Main.gridMenu` builds its rows by label from
+that list and captures the target at the click. `MenuChecks` covers the three
+row shapes and immutability; `ImageCopyChecks` (registered as `imgcopy`) covers
+the visible-rectangle table, stacking/placeholder/history targets, codec
+round-trip, exact PNG passthrough, crop, raw encoding and the size ceiling;
+`Gate` rehearses the whole copy, cropped visible copy, deletion, broken PNG,
+missing clipboard, empty cell and virtual `U=1` without touching a real toolkit
+clipboard. `L26` records the three remaining edges (`FEATURES.md` updated).
+
+**Result.** Gate green at 0.0.38: lint clean, platform seam holds, selftest 2402
+checks (+59), render-check 179 (+15). Live Xvfb `:99` probe through
+`TermPanel.awtClipboardImage`: `xclip -selection clipboard -t TARGETS -o` listed
+`image/png` (with `image/x-png`, `image/tiff`, `image/gif`, `PNG`, `JFIF` from
+the fallback flavor), `xclip -t image/png -o` returned the exact original PNG
+bytes (`cmp` clean), and PRIMARY stayed unset.

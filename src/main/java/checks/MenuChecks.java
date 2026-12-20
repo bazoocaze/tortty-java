@@ -23,18 +23,43 @@ public final class MenuChecks {
         c.is("the strip can do nothing a tab cannot",
                 Chrome.TAB_MENU.containsAll(Chrome.BAR_MENU));
 
-        // the grid's is Rust's GRID_MENU: its link row depends on where the pointer
-        // is, and its search row on the selection (`B85`, `B104`)
-        c.eq("the grid offers five rows", Chrome.GRID_MENU.size(), 5);
+        // the grid's base is Rust's GRID_MENU: its link row depends on where the
+        // pointer is, its search row on the selection (`B85`, `B104`), and the
+        // picture rows are added at the click (`gridRows`)
+        c.eq("the grid's base offers five rows", Chrome.GRID_MENU.size(), 5);
         c.eq("copy, search, paste, link, tab",
                 String.join(",", Chrome.GRID_MENU),
                 "Copy,Search web,Paste,Open link,New tab");
-        c.is("the search sits right after the copy, where a reader looks for a copy",
+        c.is("the search sits right after the copy in the base list",
                 Chrome.GRID_MENU.indexOf("Search web") == 1);
         c.is("the strip's and the grid's opening row are the same words",
                 Chrome.GRID_MENU.get(4).equals(Chrome.TAB_MENU.get(0)));
         c.is("and the grid never offers a dialog", Chrome.GRID_MENU.stream().noneMatch(r -> r.endsWith("\u2026")));
         c.is("no grid row is blank", Chrome.GRID_MENU.stream().noneMatch(String::isBlank));
+
+        // the picture rows are conditional at the click, right after Copy:
+        // absent without a picture, Copy visible part only when the view cuts it
+        c.eq("no picture: the base rows are the whole menu",
+                Chrome.gridRows(false, true), Chrome.GRID_MENU);
+        c.eq("and the cut flag changes nothing without a picture",
+                Chrome.gridRows(false, false), Chrome.GRID_MENU);
+        c.eq("a whole picture adds Copy image right after Copy",
+                String.join(",", Chrome.gridRows(true, true)),
+                "Copy,Copy image,Search web,Paste,Open link,New tab");
+        c.eq("a cut picture adds Copy visible part after Copy image",
+                String.join(",", Chrome.gridRows(true, false)),
+                "Copy,Copy image,Copy visible part,Search web,Paste,Open link,New tab");
+        c.is("the picture labels are the words the rows use",
+                Chrome.COPY_IMAGE.equals("Copy image")
+                        && Chrome.COPY_VISIBLE.equals("Copy visible part"));
+        boolean immutable;
+        try {
+            Chrome.gridRows(true, false).add("x");
+            immutable = false;
+        } catch (UnsupportedOperationException e) {
+            immutable = true;
+        }
+        c.is("the rows a click reads are immutable", immutable);
 
         // the card's menu is Rust's CARD_MENU: five rows, and the two moves are
         // in the middle so the list's order is edited where it is read (`B83`)

@@ -1,5 +1,6 @@
 package render;
 
+import term.KittyImages;
 import term.Term;
 import term.Theme;
 import ui.Chrome;
@@ -86,6 +87,7 @@ public final class Gate {
         theDividerWearsTheChromesGrey();
         theProgressBarFollowsTheReport();
         theCopyThatCannotLandSaysSo();
+        thePictureLeavesTheGridAsAPng();
         theLastOutputGoesOutWhole();
         copyModeTakesTheKeyboard();
         thePopupWearsTheTheme();
@@ -652,6 +654,177 @@ public final class Gate {
         p.setClipWriter((primary, text) -> true);    // and now it lands
         p.copySelectionNow();
         is("a copy that lands says nothing", said.size() == 2);
+    }
+
+    /**
+     * The picture copy: a right click targets the picture under the pointer,
+     * and `copyImage` writes PNG bytes to the image clipboard hook and reports
+     * the outcome through the notice path. Headless: no Toolkit clipboard is
+     * touched — the live `image/png` export is the manual X11 probe.
+     */
+    private static void thePictureLeavesTheGridAsAPng() {
+        byte[] png = picturePng(4, 3);
+        String b64 = java.util.Base64.getEncoder().encodeToString(png);
+
+        Term t = new Term(COLS, ROWS);
+        t.setTheme(theme());
+        t.cursorVisible = false;
+        TermPanel p = panel(t);
+        java.util.List<byte[]> wrote = new java.util.ArrayList<>();
+        java.util.List<String> said = new java.util.ArrayList<>();
+        java.util.List<ui.Toast.Sev> shades = new java.util.ArrayList<>();
+        p.setImageClipWriter(bytes -> { wrote.add(bytes); return true; });
+        p.setOnNotice((title, detail, sev) -> { said.add(title + ": " + detail); shades.add(sev); });
+        feed(t, E + "_Ga=T,f=100,i=1;" + b64 + E + "\\");
+        KittyImages.Target target = p.imageAt(p.cellW() / 2, p.cellH() / 2);
+        is("a picture under the click is the whole picture", target != null && target.whole());
+        p.copyImage(target, false);
+        is("the whole picture writes one PNG", wrote.size() == 1
+                && java.util.Arrays.equals(wrote.get(0), png));
+        is("and the toast says what was copied: " + said, said.size() == 1
+                && said.get(0).equals("Image copied: PNG 4\u00d73, 0.0 MB")
+                && shades.get(0) == ui.Toast.Sev.OK);
+
+        // a cropped placement is not the whole picture: the whole copy is still
+        // the original bytes, and the visible copy is exactly the source crop
+        Term u = new Term(COLS, ROWS);
+        u.setTheme(theme());
+        u.cursorVisible = false;
+        TermPanel q = panel(u);
+        feed(u, E + "_Ga=T,f=100,i=2,c=1,r=1,x=1,y=1,w=2,h=2;" + b64 + E + "\\");
+        KittyImages.Target crop = q.imageAt(q.cellW() / 2, q.cellH() / 2);
+        is("a cropped placement is not the whole picture", crop != null && !crop.whole());
+        java.util.List<byte[]> wroteCrop = new java.util.ArrayList<>();
+        java.util.List<String> saidCrop = new java.util.ArrayList<>();
+        q.setImageClipWriter(bytes -> { wroteCrop.add(bytes); return true; });
+        q.setOnNotice((title, detail, sev) -> saidCrop.add(title + ": " + detail));
+        q.copyImage(crop, false);
+        q.copyImage(crop, true);
+        is("the whole copy of a cropped placement is the original",
+                wroteCrop.size() == 2 && java.util.Arrays.equals(wroteCrop.get(0), png));
+        is("the visible copy is the cropped PNG",
+                wroteCrop.size() == 2 && samePixels(wroteCrop.get(1), png, 1, 1, 2, 2));
+        is("both copies report their size", saidCrop.size() == 2
+                && saidCrop.get(0).equals("Image copied: PNG 4\u00d73, 0.0 MB")
+                && saidCrop.get(1).equals("Image copied: PNG 2\u00d72, 0.0 MB"));
+
+        // deleted while the menu was open: `d=i` takes the placement away, the
+        // picture is no longer on the screen and must not copy stale data
+        Term d = new Term(COLS, ROWS);
+        d.setTheme(theme());
+        d.cursorVisible = false;
+        feed(d, E + "_Ga=T,f=100,i=3;" + b64 + E + "\\");
+        TermPanel r = panel(d);
+        KittyImages.Target gone = r.imageAt(r.cellW() / 2, r.cellH() / 2);
+        feed(d, E + "_Ga=d,d=i,i=3" + E + "\\");
+        java.util.List<byte[]> wroteGone = new java.util.ArrayList<>();
+        java.util.List<String> saidGone = new java.util.ArrayList<>();
+        java.util.List<ui.Toast.Sev> shadeGone = new java.util.ArrayList<>();
+        r.setImageClipWriter(bytes -> { wroteGone.add(bytes); return true; });
+        r.setOnNotice((title, detail, sev) -> {
+            saidGone.add(title + ": " + detail);
+            shadeGone.add(sev);
+        });
+        r.copyImage(gone, false);
+        is("a picture deleted after the click is not copied", wroteGone.isEmpty());
+        is("and says it is no longer on the screen: " + saidGone, saidGone.size() == 1
+                && saidGone.get(0).equals("Copy image: the picture is no longer on the screen")
+                && shadeGone.get(0) == ui.Toast.Sev.WARN);
+
+        // a broken PNG the terminal accepted on the wire: the copy refuses it
+        Term b = new Term(COLS, ROWS);
+        b.setTheme(theme());
+        b.cursorVisible = false;
+        feed(b, E + "_Ga=T,f=100,i=5;"
+                + java.util.Base64.getEncoder().encodeToString(pngHeaderOnly(2, 2)) + E + "\\");
+        TermPanel s = panel(b);
+        KittyImages.Target broken = s.imageAt(s.cellW() / 2, s.cellH() / 2);
+        java.util.List<byte[]> wroteBroken = new java.util.ArrayList<>();
+        java.util.List<String> saidBroken = new java.util.ArrayList<>();
+        java.util.List<ui.Toast.Sev> shadeBroken = new java.util.ArrayList<>();
+        s.setImageClipWriter(bytes -> { wroteBroken.add(bytes); return true; });
+        s.setOnNotice((title, detail, sev) -> {
+            saidBroken.add(title + ": " + detail);
+            shadeBroken.add(sev);
+        });
+        s.copyImage(broken, false);
+        is("a broken PNG is not copied", wroteBroken.isEmpty());
+        is("and says it did not decode: " + saidBroken, saidBroken.size() == 1
+                && saidBroken.get(0).equals("Copy image: the picture did not decode")
+                && shadeBroken.get(0) == ui.Toast.Sev.WARN);
+
+        // no clipboard to land in: false from the writer says so once
+        Term w = new Term(COLS, ROWS);
+        w.setTheme(theme());
+        w.cursorVisible = false;
+        TermPanel n = panel(w);
+        feed(w, E + "_Ga=T,f=100,i=6;" + b64 + E + "\\");
+        KittyImages.Target noClip = n.imageAt(n.cellW() / 2, n.cellH() / 2);
+        java.util.List<byte[]> attempts = new java.util.ArrayList<>();
+        java.util.List<String> saidNoClip = new java.util.ArrayList<>();
+        java.util.List<ui.Toast.Sev> shadeNoClip = new java.util.ArrayList<>();
+        n.setImageClipWriter(bytes -> { attempts.add(bytes); return false; });
+        n.setOnNotice((title, detail, sev) -> {
+            saidNoClip.add(title + ": " + detail);
+            shadeNoClip.add(sev);
+        });
+        n.copyImage(noClip, false);
+        is("a refused clipboard write is tried once, never once more", attempts.size() == 1);
+        is("and says the clipboard is gone: " + saidNoClip, saidNoClip.size() == 1
+                && saidNoClip.get(0).equals("Copy image: " + ui.Clip.GONE)
+                && shadeNoClip.get(0) == ui.Toast.Sev.WARN);
+
+        // empty cell and virtual U=1 placement have no picture target
+        Term e = new Term(COLS, ROWS);
+        e.setTheme(theme());
+        e.cursorVisible = false;
+        TermPanel ep = panel(e);
+        is("an empty cell has no picture target",
+                ep.imageAt(ep.cellW() / 2, ep.cellH() / 2) == null);
+        Term ph = new Term(COLS, ROWS);
+        ph.setTheme(theme());
+        ph.cursorVisible = false;
+        TermPanel php = panel(ph);
+        byte[] raw = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+        feed(ph, E + "_Ga=T,f=24,s=2,v=2,i=9,U=1,c=2,r=1;"
+                + java.util.Base64.getEncoder().encodeToString(raw) + E + "\\");
+        is("a virtual U=1 placement has no picture target",
+                php.imageAt(php.cellW() / 2, php.cellH() / 2) == null);
+    }
+
+    /** A real PNG with distinct pixels: enough to tell a crop from the whole. */
+    private static byte[] picturePng(int w, int h) {
+        BufferedImage bi = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                bi.setRGB(x, y, 0xFF000000 | ((x * 40 + 10) << 16)
+                        | ((y * 50 + 20) << 8) | (x + y * 7 + 3));
+            }
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try {
+            if (!javax.imageio.ImageIO.write(bi, "png", out)) return new byte[0];
+        } catch (java.io.IOException e) {
+            return new byte[0];
+        }
+        return out.toByteArray();
+    }
+
+    /** Whether {@code encoded} decodes to the exact crop of {@code source}. */
+    private static boolean samePixels(byte[] encoded, byte[] source,
+                                      int x, int y, int w, int h) {
+        try {
+            BufferedImage a = javax.imageio.ImageIO.read(
+                    new java.io.ByteArrayInputStream(encoded));
+            BufferedImage b = javax.imageio.ImageIO.read(
+                    new java.io.ByteArrayInputStream(source));
+            if (a == null || b == null || a.getWidth() != w || a.getHeight() != h) return false;
+            return java.util.Arrays.equals(
+                    a.getRGB(0, 0, w, h, null, 0, w),
+                    b.getRGB(x, y, w, h, null, 0, w));
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /**

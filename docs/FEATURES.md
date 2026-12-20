@@ -156,6 +156,18 @@ Features implemented in the Java version of TorTTY.
   is a new version, and the only thing that earns another try. Only the frames the
   picture is showing are built, so bytes that break a frame the animation has not
   reached cost the visible picture nothing.
+- A picture can be **copied out of the grid** from its right-click menu: `Copy image`
+  copies the whole picture — the exact original PNG bytes for `f=100` (or any
+  PNG signature), decoded and re-encoded as PNG for raw RGB/RGBA, sixel and
+  iTerm2 — and `Copy visible part` copies only the source rectangle the view
+  actually shows (the placement crop cut by the grid columns and view edges,
+  history offset included). `Copy visible part` is offered only when the visible
+  rectangle differs from the whole picture; virtual `U=1` placements have no
+  click target; a whole-copy of an animation uses the root frame. Both rows put
+  `image/png` on the **CLIPBOARD only** (never PRIMARY), capped at the measured
+  X limit of 16 777 212 bytes; success is `Image copied — PNG <W>×<H>, <mb> MB`,
+  and a deleted/broken picture, the size cap or a missing clipboard reports
+  through the toast path without marking the picture refused (`L26`).
 - Through a multiplexer (`B62`): `kitten icat --passthrough tmux`, `bicat` and an
   editor inside `tmux` wrap each sequence in `DCS tmux;` with the `ESC`s doubled;
   the picture, the frames and the replies all survive it, and the cells land
@@ -480,7 +492,9 @@ Features implemented in the Java version of TorTTY.
 - A copy that does not land **says so** (`B94`): the chord and its menu row every
   time, the unasked ones — the drag's PRIMARY, a program's `OSC 52`, a paste from
   a clipboard that cannot be read — one line the first time, because the fact
-  does not change between two drags.
+  does not change between two drags. Text chords and menu rows still write both
+  PRIMARY and CLIPBOARD; a picture copy in the grid menu writes **CLIPBOARD only**
+  as `image/png` (no text fallback).
 - **Copy mode** (`Ctrl+Shift+[`, the chord toggles, `B95`): a cursor over the grid
   **and the scrollback** that the child never sees. `hjkl`/arrows move it, `Home`
   and `End` cross the row, `PgUp`/`PgDn` a screen, `Space` anchors where it stands
@@ -559,7 +573,10 @@ Features implemented in the Java version of TorTTY.
   with the rows decided **at the click**: *Copy* needs a selection, *Search web*
   a selection that is a query, *Paste* text in the clipboard, *Open link* an
   `OSC 8` target under the pointer, and a row that cannot act is dimmed rather
-  than lying. *Search web* is the selection read as a query: every run of
+  than lying. Over a picture the menu also carries *Copy image* (and, only when
+  the view cuts the picture, *Copy visible part*) right after *Copy*, left out
+  rather than dimmed when no picture is under the click, so the base list stays
+  five rows and the menu grows only where it has something to copy. *Search web* is the selection read as a query: every run of
   Unicode whitespace (the same `White_Space` set the reference reads) — the
   newline between two selected lines included — collapsed to one space, up to
   **80 characters**, past which the reader meant a file, not a search (`B104`). The reference leaves such a row out of the box; here the search row

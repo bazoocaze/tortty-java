@@ -2549,6 +2549,11 @@ public final class Term {
         return (id > 0 && id <= links.size()) ? links.get(id - 1) : null;
     }
 
+    /** The picture under a view cell, as the click sees it (history included). */
+    public KittyImages.Target imageTarget(int viewCol, int viewRow) {
+        return images.targetAtView(viewCol, viewRow, cols, rows, viewOff());
+    }
+
     /**
      * Title shown by the window: OSC 0/2 wins, then basename of the directory the
      * tab is really in, then basename of the OSC 7 the shell announced. The live
