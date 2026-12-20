@@ -158,11 +158,12 @@ Features implemented in the Java version of TorTTY.
   reached cost the visible picture nothing.
 - A picture can be **copied out of the grid** from its right-click menu: `Copy image`
   copies the whole picture — the exact original PNG bytes for `f=100` (or any
-  PNG signature), decoded and re-encoded as PNG for raw RGB/RGBA, sixel and
-  iTerm2 — and `Copy visible part` copies only the source rectangle the view
-  actually shows (the placement crop cut by the grid columns and view edges,
-  history offset included). `Copy visible part` is offered only when the visible
-  rectangle differs from the whole picture; virtual `U=1` placements have no
+  PNG signature, including an iTerm2 PNG), decoded and re-encoded as PNG for raw
+  RGB/RGBA, sixel and an iTerm2 TIFF converted to RGBA — and `Copy visible part`
+  copies only the source rectangle the view actually shows (the placement crop
+  cut by the grid columns and view edges, history offset included).
+  `Copy visible part` is offered only when the visible rectangle differs from
+  the whole picture; virtual `U=1` placements have no
   click target; a whole-copy of an animation uses the root frame. Both rows put
   `image/png` on the **CLIPBOARD only** (never PRIMARY), capped at the measured
   X limit of 16 777 212 bytes; success is `Image copied — PNG <W>×<H>, <mb> MB`,
