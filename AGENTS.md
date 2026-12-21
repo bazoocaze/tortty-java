@@ -44,7 +44,9 @@ TorTTY-Java: terminal emulator in Java 21 + Swing. This project is an experiment
   commit of the batch. `--version` prints the number: the shade plugin stamps it
   into the manifest as `Implementation-Version` and `config/Cli.version()` reads
   it back.
-- Task files: TASK-<slug>.md, gitignoreds.
+- Task files go in `tasks/TASK-<slug>.md` (gitignored).
+- Task files catalog: `tasks/CATALOG.md`.
+- Done tasks: `tasks/done/DONE-TASK-<slug>.md` (gitignored). Remove from the catalog.
 
 ## Release
 

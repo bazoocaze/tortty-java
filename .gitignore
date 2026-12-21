@@ -25,5 +25,5 @@ replay_pid*
 Thumbs.db
 dist-out/
 
-TASK-*.md
+tasks/
 
