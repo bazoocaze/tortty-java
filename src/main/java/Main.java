@@ -97,9 +97,10 @@ public final class Main {
         // for our own name so `ps`, `top` and the pid file agree
         plat.nameProcess(PROCESS_NAME);
         // PID file (DEBUG rules: kill only by our own PID).
-        try { Files.writeString(Paths.get("/tmp/tortty-java.pid"), Long.toString(ProcessHandle.current().pid())); } catch (IOException ignored) {}
+        java.nio.file.Path pidFile = plat.tempDir().resolve("tortty-java.pid");
+        try { Files.writeString(pidFile, Long.toString(ProcessHandle.current().pid())); } catch (IOException ignored) {}
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            try { Files.deleteIfExists(Paths.get("/tmp/tortty-java.pid")); } catch (Exception ignored) {}
+            try { Files.deleteIfExists(pidFile); } catch (Exception ignored) {}
         }));
 
         SwingUtilities.invokeLater(() -> new App(o).start());
@@ -320,7 +321,7 @@ public final class Main {
         private long statEmptyEnds;
         private long statBytes;
         /**
-         * Set the moment a way out is asked for — the close button, `SIGTERM`,
+         * Set the moment a way out is asked for — the close button, a terminate signal,
          * the socket, `--quit-after`. The drain of a flooded child stops instead
          * of working through its backlog, so the exit is not queued behind
          * megabytes of output (`L23`).
@@ -360,7 +361,7 @@ public final class Main {
         /**
          * The ceiling on waiting for the children to leave once the hangup went
          * out (`B48`). It is a ceiling, not a schedule: a shell leaves on
-         * `SIGHUP` in single-digit milliseconds (`B73`), and only a child that
+         * the hangup signal in single-digit milliseconds (`B73`), and only a child that
          * traps it spends the cap.
          */
         private static final long FAREWELL_MS = 250;
@@ -2575,8 +2576,8 @@ public final class Main {
 
         /**
          * `--debug-socket auto` becomes the platform's runtime directory plus
-         * `tortty-java-<pid>.sock` (or `/tmp` when it has none), so two instances
-         * do not fight over one path —
+         * `tortty-java-<pid>.sock` (or the platform's temp directory when it has
+         * none), so two instances do not fight over one path —
          * the Rust name carries `-java` and the pid for the same reason.
          */
         private String debugSocketPath() {
@@ -3146,9 +3147,9 @@ public final class Main {
             for (int y = 0; y < t.term.rows; y++) out.add(t.term.screenText(y));
         }
 
-        /** Writes the dump where `--dump-to` said, else /tmp/tortty-dump.txt. */
+        /** Writes the dump where `--dump-to` said, else in the platform's temp directory. */
         private void dump() {
-            String path = o.dumpTo != null ? o.dumpTo : "/tmp/tortty-dump.txt";
+            String path = o.dumpTo != null ? o.dumpTo : plat.tempDir().resolve("tortty-dump.txt").toString();
             try {
                 Files.writeString(Paths.get(path), dumpText());
                 debug.Log.ln("dump: " + path);
@@ -3167,7 +3168,7 @@ public final class Main {
         private void installSignals() {
             plat.installSignals(
                     () -> SwingUtilities.invokeLater(this::dump),
-                    () -> requestQuit("SIGTERM"),
+                    () -> requestQuit("terminate signal"),
                     () -> requestQuit("signal"));
         }
 
@@ -3175,7 +3176,7 @@ public final class Main {
          * The way out, asked for from any thread: set the flag the drain reads
          * (so a flooded child stops being fed at once instead of holding the
          * event loop for megabytes), post the exit to the event loop, and arm a
-         * watchdog. `kill -TERM` has to end the process even if the loop is
+         * watchdog. A terminate request (TERM) has to end the process even if the loop is
          * wedged in a paint or a feed — a terminal that survives a signal is
          * worse than one that loses its last snapshot (`L23`).
          */
@@ -3200,7 +3201,7 @@ public final class Main {
                     try { exitSnaps = sessionSnapshots(); } catch (Throwable ignored) { }
                 }
                 try { saveSession(); } catch (Throwable ignored) { }
-                try { Files.deleteIfExists(Paths.get("/tmp/tortty-java.pid")); } catch (Exception ignored) {}
+                try { Files.deleteIfExists(plat.tempDir().resolve("tortty-java.pid")); } catch (Exception ignored) {}
                 Runtime.getRuntime().halt(1);
             }, "quit-watchdog");
             w.setDaemon(true);

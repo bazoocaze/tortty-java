@@ -47,8 +47,11 @@ platform/
 | `defaultDpi()` | the X11 toolkit answers `gnome.Xft/DPI` (1024ths), then `Xft.dpi`, then 0 | macOS: `apple.awt.contentScaleFactor`. Windows: the toolkit's own scaling |
 | `installSignals(dump, quit, quitQuiet)` | `SIGUSR1` dumps and stays, `SIGTERM` dumps and leaves, `SIGHUP`/`SIGINT` leave cleanly without a dump, through `sun.misc.Signal` | Windows: none exists; the seam answers with an empty list |
 | `configDir()` / `stateDir()` | `$XDG_CONFIG_HOME`/`$XDG_STATE_HOME`, else `~/.config` and `~/.local/state` | Windows: `%APPDATA%`, `%LOCALAPPDATA%`. macOS: `~/Library/Application Support` |
-| `runtimeDir()` | `$XDG_RUNTIME_DIR`, else the caller's `/tmp` | macOS: no such thing; `TMPDIR` is the socket's home |
-| `shell(wanted)` / `command(line)` | `$SHELL`, `$PATH`, `/bin/sh`, and `sh -c` | Windows: `%COMSPEC%` and `cmd /c` |
+| `runtimeDir()` | `$XDG_RUNTIME_DIR`, or `null`; the caller falls back to `tempDir()` (`/tmp`) | macOS: no such thing; `TMPDIR` is the socket's home |
+| `tempDir()` | `/tmp` fixed, for the app's own files (pid, dump, socket fallback) | Windows: `%TEMP%`; macOS: `TMPDIR` or `/tmp` |
+| `isTempDir(path)` | resolves the path and compares against `/tmp`, `/dev/shm`, `$TMPDIR`, `java.io.tmpdir` | Windows: resolve `%TEMP%`/`%TMP%` the same way |
+| `sharedMemoryPath(name)` | a `shm_open` name to a file under `/dev/shm`; `null` when invalid | Windows: no POSIX shared memory; macOS: `shm_open` in its own namespace |
+| `shell(wanted)` / `shellEnv(shell)` / `command(line)` | `$SHELL`, `$PATH`, `/bin/sh`, `sh -c`, and `SHELL` in the child env | Windows: `%COMSPEC%` and `cmd /c` |
 
 ## What is *not* in the seam, on purpose
 

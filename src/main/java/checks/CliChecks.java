@@ -44,8 +44,8 @@ public final class CliChecks {
         c.is("auto ends in tortty-java-<pid>.sock",
                 auto.endsWith("/tortty-java-" + ProcessHandle.current().pid() + ".sock"));
         java.nio.file.Path run = platform.Platforms.current().runtimeDir();
-        c.is("auto lives in the runtime dir when there is one",
-                run == null ? auto.startsWith("/tmp/") : auto.startsWith(run.toString() + "/"));
+        String dir = run == null ? PlatformCheckFixtures.TEMP : run.toString();
+        c.is("auto lives in the runtime dir when there is one", auto.startsWith(dir + "/"));
 
         String v = Cli.version();
         c.is("--version has something to print", v != null && !v.isBlank());

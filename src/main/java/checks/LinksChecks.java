@@ -79,7 +79,7 @@ public final class LinksChecks {
                 "file:///home/user/Desktop/cup.svg");
         c.eq("a query does not take the path away", only(new String[] {"file:///home/user/x?query"}),
                 "file:///home/user/x?query");
-        for (String dead : new String[] {"file://localhost/tmp/x.png", "file://example.com/x",
+        for (String dead : new String[] {"file://localhost" + PlatformCheckFixtures.temp("x.png"), "file://example.com/x",
                 "file://build", "file://", "file:///", "file:///?query", "file://?query",
                 "file://#frag", "file://x"}) {
             c.eq(dead + " is not a link", only(new String[] {dead}), null);

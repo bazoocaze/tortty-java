@@ -14,18 +14,15 @@
 # the file, the line and *why* that word belongs in the seam, because the useful
 # part of a failure is what to do about it.
 #
-# The list is not exhaustive yet. Known tokens still passing outside the seam
-# (deferred to `B106`): the `SHELL` environment variable in pty/ChildPty.java;
-# `SIGTERM`/`SIGHUP` in strings and comments of pty/ChildPty.java,
-# checks/PtyChecks.java and Main.java; and `/tmp`/`/dev/shm` literals in
-# term/KittyImages.java, config/Cli.java (autoSocketPath fallback) and Main.java
-# (pid file and dump default).
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 SEAM=src/main/java/platform
+# The one test-fixtures file allowed to name the system: the checks build paths
+# such as /tmp and /dev/shm from here, and no production file may use it.
+EXEMPT=src/main/java/checks/PlatformCheckFixtures.java
 SEARCH="src/main/java src/test/java"
 [ -d src/test/java ] || SEARCH="src/main/java"
 
@@ -42,8 +39,13 @@ XDG_CONFIG_HOME|the freedesktop layout; Windows has %APPDATA%
 XDG_STATE_HOME|the freedesktop layout; Windows has %LOCALAPPDATA%
 XDG_RUNTIME_DIR|the freedesktop layout; other systems keep sockets elsewhere
 /bin/sh|a POSIX shell path; ask Platform.shell
-$SHELL|a POSIX shell variable; ask Platform.shell
+SHELL|the POSIX shell variable; ask Platform.shellEnv
 SIGUSR1|a POSIX signal, no Windows equivalent; ask Platform.hangup
+SIGTERM|a POSIX signal, no Windows equivalent; ask Platform.installSignals
+SIGHUP|a POSIX signal, no Windows equivalent; ask Platform.hangup
+SIGINT|a POSIX signal, no Windows equivalent; ask Platform.installSignals
+/tmp|a POSIX temp path; ask Platform.tempDir or Platform.isTempDir
+/dev/shm|a Linux shared-memory path; ask Platform.sharedMemoryPath
 '
 
 mkdir -p target
@@ -54,7 +56,7 @@ HITS=0
 while IFS='|' read -r word why; do
     [ -n "$word" ] || continue
     matches=$(grep -rn --binary-files=without-match -F "$word" $SEARCH 2>/dev/null \
-              | grep -v "^$SEAM/" || true)
+              | grep -v "^$SEAM/" | grep -v "^$EXEMPT:" || true)
     [ -n "$matches" ] || continue
     printf '%s\n' "$matches" | while IFS= read -r line; do
         printf '  %s\n      ^ %s — belongs in %s/\n' "$line" "$why" "$SEAM"

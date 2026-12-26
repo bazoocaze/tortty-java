@@ -84,8 +84,9 @@ public final class Cli {
 
     /** The `--debug-socket auto` path: the runtime dir, the name and our pid. */
     public static String autoSocketPath() {
-        java.nio.file.Path run = platform.Platforms.current().runtimeDir();
-        String dir = run == null ? "/tmp" : run.toString();
+        platform.Platform plat = platform.Platforms.current();
+        java.nio.file.Path run = plat.runtimeDir();
+        String dir = (run == null ? plat.tempDir() : run).toString();
         return dir + "/tortty-java-" + ProcessHandle.current().pid() + ".sock";
     }
 

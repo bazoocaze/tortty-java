@@ -20,7 +20,7 @@ import java.awt.image.BufferedImage;
  *
  * <pre>
  *   tools/render-check.sh                 # runs the battery: PASSED/FAILED
- *   tools/render-check.sh --keep /tmp/out # keeps the PNGs it drew
+ *   tools/render-check.sh --keep <dir> # keeps the PNGs it drew
  * </pre>
  *
  * What it proves that a headless parser check cannot:

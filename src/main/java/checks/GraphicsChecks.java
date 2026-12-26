@@ -14,7 +14,7 @@ import java.util.Base64;
  * screen and no client ({@code tools/imgtest.py} is the live half).
  *
  * <p>{@code t=s} is what the row {@code L16} refused: the payload is a
- * {@code shm_open} name, which on Linux is an object under {@code /dev/shm}, and
+ * {@code shm_open} name, which on Linux is a file in the shared-memory directory, and
  * the terminal unlinks it after the read.
  */
 public final class GraphicsChecks {
@@ -274,7 +274,7 @@ public final class GraphicsChecks {
         });
     }
 
-    /** A link in `/tmp` that points out of it is not a way around the check. */
+    /** A link in the temp directory that points out of it is not a way around the check. */
     private static void aRelativePathCannotWalkOutOfTheTempDir(Check c) {
         Term t = new Term(20, 4);
         io(c, "t=t and ..", () -> {
@@ -300,17 +300,17 @@ public final class GraphicsChecks {
 
     /**
      * The real form: a {@code shm_open} name. The object is made by the client
-     * in {@code /dev/shm} and the terminal is the one that unlinks it.
+     * in the shared-memory directory and the terminal is the one that unlinks it.
      */
     private static void sharedMemoryIsReadAndUnlinked(Check c) {
-        if (!Files.isDirectory(Path.of("/dev/shm"))) {
-            c.is("/dev/shm is there for the t=s checks", false);
+        if (!Files.isDirectory(Path.of(PlatformCheckFixtures.SHM_DIR))) {
+            c.is(PlatformCheckFixtures.SHM_DIR + " is there for the t=s checks", false);
             return;
         }
         Term t = new Term(20, 4);
         String name = "/tortty-check-" + ProcessHandle.current().pid();
         io(c, "t=s", () -> {
-            Path obj = Path.of("/dev/shm", name.substring(1));
+            Path obj = PlatformCheckFixtures.shm(name);
             Files.write(obj, new byte[] {9, 8, 7});
             c.eq("t=s answers OK", reply(t, body("s", name, 5)),
                     E + "_Gi=5;OK" + E + "\\");
@@ -1019,8 +1019,8 @@ public final class GraphicsChecks {
      * to go through the same medium as a transmission.
      */
     private static void aFrameCanArriveThroughSharedMemory(Check c) {
-        if (!Files.isDirectory(Path.of("/dev/shm"))) {
-            c.is("/dev/shm is there for the t=s frame check", false);
+        if (!Files.isDirectory(Path.of(PlatformCheckFixtures.SHM_DIR))) {
+            c.is(PlatformCheckFixtures.SHM_DIR + " is there for the t=s frame check", false);
             return;
         }
         Term t = new Term(20, 8);
@@ -1028,7 +1028,7 @@ public final class GraphicsChecks {
         Check.feed(t, apc("a=T,f=24,s=2,v=2,I=" + num, PX2));
         String name = "/tortty-frame-" + ProcessHandle.current().pid();
         io(c, "a=f,t=s", () -> {
-            Path obj = Path.of("/dev/shm", name.substring(1));
+            Path obj = PlatformCheckFixtures.shm(name);
             Files.write(obj, PX2);
             String b64 = Base64.getEncoder().encodeToString(name.getBytes(StandardCharsets.UTF_8));
             c.eq("a frame by shared memory answers with its number",

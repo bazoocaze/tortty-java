@@ -390,16 +390,17 @@ public final class TermChecks {
         Check.feed(t, E + "[22;3t");
         c.eq("only Ps 0/1/2 push", t.titleStackSize(), 0);
 
-        Check.feed(t, E + "]7;file:///tmp" + "\u0007");
-        c.eq("OSC 7 keeps the cwd", t.cwd, "/tmp");
-        c.eq("the title falls back to the cwd name", t.windowTitle(), "tmp");
+        Check.feed(t, E + "]7;file://" + PlatformCheckFixtures.TEMP + "\u0007");
+        c.eq("OSC 7 keeps the cwd", t.cwd, PlatformCheckFixtures.TEMP);
+        c.eq("the title falls back to the cwd name", t.windowTitle(),
+                java.nio.file.Path.of(PlatformCheckFixtures.TEMP).getFileName().toString());
 
         // `B64`: OSC 7 goes stale — the shell announces it on the prompt, and a
         // program that moves the child afterwards leaves it behind
         t.shellCwd = "/home/someone/tools";
         c.eq("the live cwd wins over a stale OSC 7", t.windowTitle(), "tools");
         t.shellCwd = null;
-        t.cwd = "/tmp/that/does/not/exist";
+        t.cwd = PlatformCheckFixtures.temp("that/does/not/exist");
         c.eq("OSC 7 is ignored when it is not a directory", t.windowTitle(), "tortty-java");
     }
 

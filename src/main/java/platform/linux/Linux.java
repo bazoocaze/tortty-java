@@ -3,6 +3,7 @@ package platform.linux;
 import java.awt.Toolkit;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import platform.Platform;
 import platform.Pty;
 import platform.PtySpec;
@@ -89,6 +90,10 @@ public final class Linux implements Platform {
         return "/bin/sh";
     }
 
+    @Override public Map<String, String> shellEnv(String shell) {
+        return shell == null ? Map.of() : Map.of("SHELL", shell);
+    }
+
     /** POSIX: `/bin/sh -c` is the one spelling every shell here understands. */
     @Override public String[] command(String line) {
         return new String[] {"sh", "-c", line};
@@ -120,6 +125,41 @@ public final class Linux implements Platform {
     @Override public java.nio.file.Path runtimeDir() {
         String run = System.getenv("XDG_RUNTIME_DIR");
         return (run == null || run.isBlank()) ? null : java.nio.file.Paths.get(run);
+    }
+
+    /** The app's temporary files live here; the wider set below is for the delete policy. */
+    @Override public java.nio.file.Path tempDir() {
+        return java.nio.file.Paths.get("/tmp");
+    }
+
+    @Override public boolean isTempDir(java.nio.file.Path path) {
+        java.nio.file.Path canon;
+        try {
+            canon = path.toRealPath();
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+        String tmpdir = System.getenv("TMPDIR");
+        for (String dir : new String[] {"/tmp", "/dev/shm",
+                System.getProperty("java.io.tmpdir"), tmpdir}) {
+            if (dir == null || dir.isEmpty()) continue;
+            try {
+                // component-wise, so `/tmpfoo` is not under `/tmp`
+                if (canon.startsWith(java.nio.file.Paths.get(dir).toRealPath())) return true;
+            } catch (IOException | RuntimeException ignored) {
+                // a directory that does not exist cannot hold the file
+            }
+        }
+        return false;
+    }
+
+    /** `t=s` carries a `shm_open` name; on Linux its object lives under `/dev/shm`. */
+    @Override public java.nio.file.Path sharedMemoryPath(String name) {
+        if (name == null) return null;
+        if (name.startsWith("/dev/shm/")) return name.contains("..") ? null : java.nio.file.Paths.get(name);
+        String n = name.startsWith("/") ? name.substring(1) : name;
+        if (n.isEmpty() || n.contains("..") || n.indexOf('\0') >= 0) return null;
+        return java.nio.file.Paths.get("/dev/shm", n);
     }
 
     @Override public Pty openPty(PtySpec spec) throws IOException {

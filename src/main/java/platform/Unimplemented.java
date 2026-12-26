@@ -2,6 +2,7 @@ package platform;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A system this build knows the name of and has nothing to offer for. It answers
@@ -42,6 +43,8 @@ public class Unimplemented implements Platform {
 
     @Override public String shell(String wanted) { return null; }
 
+    @Override public Map<String, String> shellEnv(String shell) { return Map.of(); }
+
     @Override public String[] command(String line) {
         throw new UnsupportedOperationException("no shell on " + name + ": " + why);
     }
@@ -51,6 +54,12 @@ public class Unimplemented implements Platform {
     @Override public java.nio.file.Path stateDir() { return null; }
 
     @Override public java.nio.file.Path runtimeDir() { return null; }
+
+    @Override public java.nio.file.Path tempDir() { return java.nio.file.Paths.get("/tmp"); }
+
+    @Override public boolean isTempDir(java.nio.file.Path path) { return false; }
+
+    @Override public java.nio.file.Path sharedMemoryPath(String name) { return null; }
 
     @Override public Pty openPty(PtySpec spec) throws IOException {
         throw new IOException("no pty on " + name + ": " + why);

@@ -2,6 +2,7 @@ package platform;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The platform seam: the **only** packages that name an operating system are
@@ -96,6 +97,15 @@ public interface Platform {
     String shell(String wanted);
 
     /**
+     * The environment entries that name the shell to the child, as this
+     * system's programs read it; empty when the system has no such convention.
+     *
+     * @param shell the resolved shell program, or {@code null}
+     * @return entries to add to the child's environment, never {@code null}
+     */
+    Map<String, String> shellEnv(String shell);
+
+    /**
      * The argv that runs a command line the way the system's users expect:
      * {@code sh -c} where that is the shell, {@code cmd /c} where it is not.
      *
@@ -114,6 +124,28 @@ public interface Platform {
      * when it does not, and the caller picks its own fallback.
      */
     java.nio.file.Path runtimeDir();
+
+    /**
+     * The directory for the app's own temporary files: the pid file, the default
+     * dump and the fallback for a socket. Never {@code null}; a system without an
+     * answer of its own keeps the neutral {@code /tmp}.
+     */
+    java.nio.file.Path tempDir();
+
+    /**
+     * Whether a path lies inside one of the system's temporary directories — the
+     * ones a file the child named may be deleted from. Both the path and the
+     * candidates are resolved first, so symlinks and {@code ..} cannot walk the
+     * check out; a path that cannot be resolved answers {@code false}.
+     */
+    boolean isTempDir(java.nio.file.Path path);
+
+    /**
+     * The file a POSIX shared-memory name refers to, or {@code null} when this
+     * system has no shared-memory namespace or the name cannot be one (empty,
+     * {@code ..}, NUL).
+     */
+    java.nio.file.Path sharedMemoryPath(String name);
 
     /** Starts a child on a pty, with the pty's own idea of size and pixels. */
     Pty openPty(PtySpec spec) throws IOException;

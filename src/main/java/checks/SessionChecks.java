@@ -91,7 +91,7 @@ public final class SessionChecks {
         s.tab = 2;
         Session.Mem api = new Session.Mem();
         api.name = "api";
-        api.cwds.add("/tmp");
+        api.cwds.add(PlatformCheckFixtures.TEMP);
         api.cwds.add("/var");
         api.tab = 1;
         Session.Mem empty = new Session.Mem();
@@ -111,7 +111,7 @@ public final class SessionChecks {
         c.eq("the front tab survives", back.tab, 2);
         c.eq("the workspace count survives", back.workspaces.size(), 2);
         c.eq("the name survives", back.workspaces.get(0).name, "api");
-        c.eq("the directories survive", back.workspaces.get(0).cwds, java.util.List.of("/tmp", "/var"));
+        c.eq("the directories survive", back.workspaces.get(0).cwds, java.util.List.of(PlatformCheckFixtures.TEMP, "/var"));
         c.eq("the tab each workspace was showing survives", back.workspaces.get(0).tab, 1);
         c.eq("a workspace that never moved keeps its first tab", back.workspaces.get(1).tab, 0);
         c.eq("a never-named workspace keeps its empty name", back.workspaces.get(1).name, "");
@@ -125,7 +125,7 @@ public final class SessionChecks {
         try {
             p = Files.createTempFile("tortty-session-bad-", ".json");
             Files.writeString(p, "{\"w\":100,\"h\":100,\"sideW\":5000,\"ws\":7,\"tab\":-4,"
-                    + "\"workspaces\":[{\"name\":\"a\",\"cwds\":[\"/tmp\"],\"tab\":-3}]}");
+                    + "\"workspaces\":[{\"name\":\"a\",\"cwds\":[\"" + PlatformCheckFixtures.TEMP + "\"],\"tab\":-3}]}");
             Session loaded = Session.loadFrom(p);
             c.eq("a window smaller than the minimum is forgotten", loaded.w, 0);
             c.eq("the height too", loaded.h, 0);
@@ -170,7 +170,7 @@ public final class SessionChecks {
         c.eq("with a trailing slash too", util.Cwd.name(home + "/"), "~");
         c.eq("a directory in it is its own name", util.Cwd.name(home + "/src"), "src");
         c.eq("and any other directory is too", util.Cwd.name("/usr/share"), "share");
-        c.eq("a trailing slash does not change the name", util.Cwd.name("/tmp/x/"), "x");
+        c.eq("a trailing slash does not change the name", util.Cwd.name(PlatformCheckFixtures.temp("x") + "/"), "x");
         c.eq("the root reads /", util.Cwd.name("/"), "/");
         term.Term root = new term.Term(8, 2);
         root.shellCwd = "/";

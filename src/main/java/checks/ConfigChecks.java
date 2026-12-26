@@ -126,7 +126,7 @@ public final class ConfigChecks {
                     "window_padding_width 8",
                     "bell visual",
                     "copy_on_select off",
-                    "debug_log /tmp/x.log",
+                    "debug_log " + PlatformCheckFixtures.temp("x.log"),
                     "foreground #112233",
                     "background #000",
                     "cursor_color #fff",
@@ -140,7 +140,7 @@ public final class ConfigChecks {
             c.eq("padding", v.windowPaddingWidth, 8);
             c.eq("bell visual", v.bell, 1);
             c.is("copy_on_select is off", !v.copyOnSelect);
-            c.eq("debug_log", v.debugLog, "/tmp/x.log");
+            c.eq("debug_log", v.debugLog, PlatformCheckFixtures.temp("x.log"));
             c.eq("foreground #rrggbb", v.foreground, 0x112233);
             c.eq("background #rgb is expanded", v.background, 0x000000);
             c.eq("cursor_color", v.cursorColor, 0xFFFFFF);
@@ -212,10 +212,12 @@ public final class ConfigChecks {
         c.eq("EDITOR is the fallback", config.Editor.command(null, "nano", path), "nano " + path);
         c.eq("vim when nobody says", config.Editor.command(null, null, path), "vim " + path);
         c.eq("an empty value is not an editor", config.Editor.command("  ", "", path), "vim " + path);
+        String spacedConf = PlatformCheckFixtures.temp("a b/tortty.conf");
         c.eq("a path with a space is quoted",
-                config.Editor.command(null, null, "/tmp/a b/tortty.conf"), "vim '/tmp/a b/tortty.conf'");
+                config.Editor.command(null, null, spacedConf), "vim '" + spacedConf + "'");
         c.eq("and an apostrophe survives",
-                config.Editor.command("kate", null, "/tmp/it's/tortty.conf"), "kate '/tmp/it'\\''s/tortty.conf'");
+                config.Editor.command("kate", null, PlatformCheckFixtures.temp("it's/tortty.conf")),
+                "kate '" + PlatformCheckFixtures.temp("it") + "'\\''s/tortty.conf'");
         c.eq("editor alone never quotes", config.Editor.editor("code --wait", null), "code --wait");
 
         // `B95`: the pager and the colour of the dump are one decision — a pager
@@ -227,7 +229,8 @@ public final class ConfigChecks {
                 config.Pager.of("  more -d ").cmd(), "more -d");
         c.is("and the dump goes plain", !config.Pager.of("more").colours());
         c.is("a blank PAGER is no PAGER", config.Pager.of("   ").colours());
-        c.eq("the file name is quoted", mine.command(java.nio.file.Path.of("/tmp/a b/out")),
-                "less -R '/tmp/a b/out'");
+        String out = PlatformCheckFixtures.temp("a b/out");
+        c.eq("the file name is quoted", mine.command(java.nio.file.Path.of(out)),
+                "less -R '" + out + "'");
     }
 }

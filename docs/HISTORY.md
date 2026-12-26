@@ -2929,3 +2929,24 @@ checks (+59), render-check 179 (+15). Live Xvfb `:99` probe through
 `image/png` (with `image/x-png`, `image/tiff`, `image/gif`, `PNG`, `JFIF` from
 the fallback flavor), `xclip -t image/png -o` returned the exact original PNG
 bytes (`cmp` clean), and PRIMARY stayed unset.
+
+## 2026-12-25 — platform seam: the remaining system tokens (`B106`)
+
+**Context.** The gate still grandfathered a few system tokens outside
+`platform/`: the `SHELL` env var in `ChildPty`, signal names in comments and
+strings of `ChildPty`/`PtyChecks`/`Main`, and `/tmp`/`/dev/shm` literals in
+`KittyImages`, `Cli` and `Main`.
+
+**Activities.** `Platform` gained `shellEnv`, `tempDir`, `isTempDir` and
+`sharedMemoryPath`; `Linux` implements them and `Unimplemented` answers with the
+neutral values (empty map, `/tmp`, false, null). `ChildPty` uses `shellEnv` and
+resolves the shell for `--cmd` too; pid, dump and socket fallback come from
+`tempDir()`, and `t=t`/`t=s` from `isTempDir`/`sharedMemoryPath`. Signal prose
+now names the capability (`hangup signal`, `terminate signal`) and the check is
+`theHangupClosesAnIgnoringShell`; `pty4j` comments say `the pty`. Check fixtures
+live in the one gate-exempt `checks/PlatformCheckFixtures.java`; the gate gained
+`SHELL`, `SIGTERM`, `SIGHUP`, `SIGINT`, `/tmp`, `/dev/shm` rules and dropped the
+grandfathered note.
+
+**Result.** Gate green at 0.0.39: lint clean, platform seam holds, selftest 2418
+checks (+16), render-check 179.

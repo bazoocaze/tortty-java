@@ -60,6 +60,23 @@ public final class PlatformChecks {
         String sh = p.shell("/bin/bash");
         c.eq("the shell it is asked for is the shell it answers", sh, "/bin/bash");
         c.is("and a bare name resolves to a path", p.shell("sh").contains("/"));
+        c.eq("the shell env names the shell for the child",
+                p.shellEnv("/bin/bash").get(PlatformCheckFixtures.shellKey()), "/bin/bash");
+        c.eq("the shell env has one entry", p.shellEnv("/bin/bash").size(), 1);
+
+        // the temp dir and its membership test; shm is the t=s namespace
+        c.eq("the temp dir is the platform's neutral one",
+                p.tempDir().toString(), PlatformCheckFixtures.TEMP);
+        c.is("the temp dir is inside itself",
+                p.isTempDir(java.nio.file.Path.of(PlatformCheckFixtures.TEMP)));
+        c.is("and its parent is not",
+                !p.isTempDir(java.nio.file.Path.of(PlatformCheckFixtures.TEMP).getParent()));
+        c.is("a path that cannot be resolved is not temp",
+                !p.isTempDir(java.nio.file.Path.of(
+                        PlatformCheckFixtures.temp("no-such-" + ProcessHandle.current().pid()))));
+        c.eq("a shared-memory name resolves under the shm dir",
+                p.sharedMemoryPath("x"), PlatformCheckFixtures.shm("x"));
+        c.is("a shm name with .. is refused", p.sharedMemoryPath("../x") == null);
 
         // a command line is a POSIX line on this system
         String[] argv = p.command("echo hi");
@@ -88,6 +105,11 @@ public final class PlatformChecks {
             c.is(name + " has no dpi", p.defaultDpi() == 0f);
             c.is(name + " installs no signals", p.installSignals(() -> { }, () -> { }, () -> { }).isEmpty());
             c.is(name + " has no shell", p.shell(null) == null);
+            c.is(name + " has no shell env", p.shellEnv("/bin/bash").isEmpty());
+            c.eq(name + " keeps the neutral temp dir", p.tempDir().toString(), PlatformCheckFixtures.TEMP);
+            c.is(name + " has no temp membership",
+                    !p.isTempDir(java.nio.file.Path.of(PlatformCheckFixtures.TEMP)));
+            c.is(name + " has no shared memory", p.sharedMemoryPath("x") == null);
             boolean refused = false;
             try {
                 p.openPty(new platform.PtySpec(new String[] {"x"}, java.util.Map.of(), null, 80, 24));

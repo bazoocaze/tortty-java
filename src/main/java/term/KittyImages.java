@@ -709,11 +709,11 @@ public final class KittyImages {
             try {
                 if ("s".equals(medium)) {
                     // `t=s` carries a POSIX shared-memory *name* (`shm_open`),
-                    // which on Linux is an object under /dev/shm: it is unlinked
+                    // which on Linux is a file in the shared-memory directory: it is unlinked
                     // after the read, as the protocol requires. A payload that is
                     // already a path is read as it is and never deleted — how the
                     // Rust core reads `t=s` ("reads shared memory like a file").
-                    Path shm = shmFile(named);
+                    Path shm = platform.Platforms.current().sharedMemoryPath(named);
                     unlink = shm != null && Files.isRegularFile(shm);
                     file = unlink ? shm : Path.of(named);
                 } else {
@@ -1322,7 +1322,7 @@ public final class KittyImages {
     /**
      * Where a {@code t=s} payload points. The payload is a POSIX shared-memory
      * <em>name</em> ({@code shm_open}), not a path, and on Linux the object is a
-     * file under {@code /dev/shm} — a name with no leading slash is accepted too,
+     * file in the platform's shared-memory directory — a name with no leading slash is accepted too,
      * as the protocol requires. A name that cannot be one (empty, {@code ..}, a
      * NUL) answers {@code null} and the payload is then tried as a plain path.
      */
@@ -1354,34 +1354,7 @@ public final class KittyImages {
             return false;
         }
         if (!canon.toString().contains("tty-graphics-protocol")) return false;
-        return inTempDir(canon);
-    }
-
-    /**
-     * The known temporary directories: {@code /tmp} and {@code /dev/shm} (the
-     * spec's examples), {@code $TMPDIR} — which the JVM does <em>not</em> fold
-     * into {@code java.io.tmpdir} — and the platform's own choice.
-     */
-    private static boolean inTempDir(Path canon) {
-        String tmpdir = System.getenv("TMPDIR");
-        for (String dir : new String[] {"/tmp", "/dev/shm",
-                System.getProperty("java.io.tmpdir"), tmpdir}) {
-            if (dir == null || dir.isEmpty()) continue;
-            try {
-                // component-wise, so `/tmpfoo` is not under `/tmp`
-                if (canon.startsWith(Path.of(dir).toRealPath())) return true;
-            } catch (IOException | RuntimeException ignored) {
-                // a directory that does not exist cannot hold the file
-            }
-        }
-        return false;
-    }
-
-    private static Path shmFile(String name) {
-        if (name.startsWith("/dev/shm/")) return name.contains("..") ? null : Path.of(name);
-        String n = name.startsWith("/") ? name.substring(1) : name;
-        if (n.isEmpty() || n.contains("..") || n.indexOf('\0') >= 0) return null;
-        return Path.of("/dev/shm", n);
+        return platform.Platforms.current().isTempDir(canon);
     }
 
     private static int parse(String s, int def) {

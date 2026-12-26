@@ -24,18 +24,19 @@ public final class PtyChecks {
         theProgramsTheChildStartedDieWithIt(c);
         theTitleFollowsWhatRunsInFront(c);
         theProcessWearsItsOwnName(c);
-        theHangupIsASighup(c);
+        theHangupClosesAnIgnoringShell(c);
         aChildThatTrapsTheHangupStillGetsItsCap(c);
     }
 
     /**
-     * `B73`: the hangup is a `SIGHUP`, not pty4j's `SIGTERM`. An interactive
-     * shell keeps `SIGTERM` in its ignored set — measured on `zsh`, `SigIgn` bit
-     * 15 — and outlives it for ever, which is why the farewell's wait used to
-     * spend its whole 250 ms cap on every single quit. The child here is exactly
-     * that shell, and it has to be gone well inside the cap.
+     * `B73`: the farewell asks for a hangup signal, not the pty's terminate
+     * signal. An interactive shell keeps the terminate signal in its signal
+     * ignored set — measured on `zsh` — and outlives it for ever, which is why
+     * the farewell's wait used to spend its whole 250 ms cap on every single
+     * quit. The child here is exactly that shell, and it has to be gone well
+     * inside the cap.
      */
-    private static void theHangupIsASighup(Check c) {
+    private static void theHangupClosesAnIgnoringShell(Check c) {
         ChildPty p = null;
         try {
             p = new ChildPty(null, 80, 24);
@@ -50,7 +51,7 @@ public final class PtyChecks {
                 Thread.sleep(5);
             }
             long ms = (System.nanoTime() - t0) / 1_000_000;
-            c.is("a shell that ignores SIGTERM leaves on the hangup", gone);
+            c.is("the hangup closes a shell that ignores the terminate signal", gone);
             c.is("and it leaves far inside the cap (took " + ms + " ms)", ms < 500);
         } catch (Exception e) {
             c.is("the pty spawns: " + e, false);
@@ -60,7 +61,7 @@ public final class PtyChecks {
     }
 
     /**
-     * The other half of `B73`: a child that traps `SIGHUP` is the reason the cap
+     * The other half of `B73`: a child that traps the hangup signal is the reason the cap
      * exists, and it still gets it — the wait stops on the child, not before it
      * has had a chance to say something.
      */
@@ -84,22 +85,22 @@ public final class PtyChecks {
     /**
      * `B64`: the automatic title names the directory of what runs **in front** of
      * the shell. Here the shell stays in the home of the test while the program it
-     * started works in `/tmp`, which is the case of `mc` or a `vim` opened from
+     * started works in the temp directory, which is the case of `mc` or a `vim` opened from
      * another directory — the title has to follow the program, as Rust's does.
      */
     private static void theTitleFollowsWhatRunsInFront(Check c) {
         ChildPty p = null;
         try {
             String home = System.getProperty("user.home");
-            p = new ChildPty("cd /tmp && sleep 30", 80, 24);
+            p = new ChildPty("cd " + PlatformCheckFixtures.TEMP + " && sleep 30", 80, 24);
             p.start();
             String got = null;
             for (int i = 0; i < 100; i++) {
                 Thread.sleep(50);
                 got = p.cwd();
-                if ("/tmp".equals(got)) break;
+                if (PlatformCheckFixtures.TEMP.equals(got)) break;
             }
-            c.eq("the cwd is the one of the program in front, not of the shell", got, "/tmp");
+            c.eq("the cwd is the one of the program in front, not of the shell", got, PlatformCheckFixtures.TEMP);
             c.is("which is not where the test started", !home.equals(got));
         } catch (Exception e) {
             c.is("the pty spawns: " + e, false);
@@ -167,7 +168,7 @@ public final class PtyChecks {
             c.is("the size is readable", ws != null);
             if (ws == null) return;
             c.eq("the grid is the one it was spawned with", new int[] {ws[0], ws[1]}, new int[] {24, 80});
-            // pty4j's WinSize has no pixel half: this is what `icat` used to see
+            // the pty backend's WinSize has no pixel half: this is what `icat` used to see
             c.eq("and the pixels are still 0, which is the bug", new int[] {ws[2], ws[3]}, new int[] {0, 0});
         } catch (Exception e) {
             c.is("the pty spawns: " + e, false);
@@ -196,7 +197,7 @@ public final class PtyChecks {
             p = spawn(80, 24);
             p.setCellSize(10, 20);
             p.resize(100, 30);
-            // pty4j wrote rows/cols with pixels 0; the pixels come straight back
+            // the pty backend wrote rows/cols with pixels 0; the pixels come straight back
             c.eq("a resize moves both halves", p.winSize(), new int[] {30, 100, 1000, 600});
         } catch (Exception e) {
             c.is("the pty spawns: " + e, false);

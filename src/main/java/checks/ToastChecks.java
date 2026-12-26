@@ -343,7 +343,8 @@ public final class ToastChecks {
         }
 
         // a long detail wraps instead of running off the box
-        String longDetail = "/tmp/a b/it's file.png: permission denied while the file was being "
+        String longDetail = PlatformCheckFixtures.temp("a b/it's file.png")
+                + ": permission denied while the file was being "
                 + "moved by another program and could not be opened at all";
         Shot one = shot(W, H, font, new Toast.Shown("Drop", "denied", Toast.Sev.ERR, 1f));
         Shot many = shot(W, H, font, new Toast.Shown("Drop", longDetail, Toast.Sev.ERR, 1f));

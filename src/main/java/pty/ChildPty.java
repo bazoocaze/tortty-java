@@ -66,18 +66,18 @@ public final class ChildPty {
         this.platform = Platforms.current();
         // the shell, its command line and the wire are the platform's business;
         // this only says which of the two it wants
+        String sh = platform.shell(shell);
         String[] command;
         if (cmd != null) {
             command = platform.command(cmd);
         } else {
-            String sh = platform.shell(shell);
             command = new String[] {sh == null ? "sh" : sh};
         }
         Map<String, String> env = new HashMap<>(System.getenv());
         env.put("TERM", term == null || term.isEmpty() ? DEFAULT_TERM : term);
         env.put("COLORTERM", "truecolor");
         env.put("TERM_PROGRAM", "tortty-java");
-        env.put("SHELL", command[0]);
+        env.putAll(platform.shellEnv(sh));
         // $COLUMNS/$LINES? vim/mc don't use them; the window size is the source.
         env.put("COLUMNS", Integer.toString(cols));
         env.put("LINES", Integer.toString(rows));
@@ -200,14 +200,15 @@ public final class ChildPty {
      * delivering, so whatever the child prints on its way out still lands in the
      * grid before the picture is taken. {@link #destroy()} is the hard version.
      *
-     * <p>On Linux this is a `SIGHUP`, the signal a terminal sends when it closes —
-     * not pty4j's `destroy()`, which sends `SIGTERM` and is ignored by every
-     * interactive shell (measured: `zsh` keeps `SIGTERM` in `SigIgn` and never
-     * leaves, so the farewell waited its whole cap on every quit, `B73`).
+     * <p>On Linux this is the hangup signal, what a terminal sends when it
+     * closes — not the pty's `destroy()`, the terminate signal that every
+     * interactive shell ignores (measured: `zsh` keeps the terminate signal in
+     * its signal ignored set and never leaves, so the farewell waited its whole
+     * cap on every quit, `B73`).
      */
     public void hangup() {
         boolean sent = platform.hangup(pid());
-        // no hangup on this system: SIGTERM is all there is
+        // no hangup on this system: a terminate signal is all there is
         if (!sent) pty.destroy();
     }
 
@@ -232,7 +233,7 @@ public final class ChildPty {
         final Pty p = pty;
         p.destroy();
         try { reader.interrupt(); } catch (Exception ignored) { }
-        // A shell that ignores SIGTERM (a `trap '' TERM` in the profile) would
+        // A shell that ignores the terminate signal (a `trap '' TERM` in the profile) would
         // outlive its tab: the grace is followed by a kill, the way a pty hangup
         // ends it in the Rust version.
         Thread t = new Thread(() -> {
